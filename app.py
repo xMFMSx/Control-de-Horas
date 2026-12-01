@@ -922,11 +922,11 @@ if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state
             st.session_state["ciclo_inicio"] = datetime.strptime(param_ini, "%Y-%m-%d").date()
             st.session_state["ciclo_fin"] = datetime.strptime(param_fin, "%Y-%m-%d").date()
         except:
-            st.session_state["ciclo_inicio"] = date(2026, 11, 1)
-            st.session_state["ciclo_fin"] = date(2026, 11, 30)
+            st.session_state["ciclo_inicio"] = date(2026, 12, 1)
+            st.session_state["ciclo_fin"] = date(2026, 12, 31)
     else:
-        st.session_state["ciclo_inicio"] = date(2026, 11, 1)
-        st.session_state["ciclo_fin"] = date(2026, 11, 30)
+        st.session_state["ciclo_inicio"] = date(2026, 12, 1)
+        st.session_state["ciclo_fin"] = date(2026, 12, 31)
 
 token_url = query_params.get("session")
 
