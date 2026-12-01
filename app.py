@@ -105,7 +105,7 @@ def obtener_sigla_obra(nombre_obra):
     limpio = str(nombre_obra).strip().upper()
     return DICCIONARIO_SIGLAS.get(limpio, str(nombre_obra).strip())
 
-FERIADOS = ["2026-10-12", "2026-10-31"]
+FERIADOS = ["2026-12-8", "2026-12-25"]
 
 def actualizar_celda_octubre(nombre_trabajador, num_dia, obra_asignada):
     """Escribe la SIGLA corta en la hoja OCTUBRE y le aplica su color de fondo oficial."""
