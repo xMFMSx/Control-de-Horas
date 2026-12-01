@@ -34,7 +34,7 @@ st.set_page_config(
 )
 
 # ==========================================================
-# PALETA DE COLORES VIVOS Y PINTADO QUIRÚRGICO EN OCTUBRE
+# PALETA DE COLORES VIVOS Y PINTADO QUIRÚRGICO EN HOJA MENSUAL
 # ==========================================================
 COLORES_OBRAS_APP = {
     "L1": {"red": 0.60, "green": 0.85, "blue": 0.60},
@@ -77,7 +77,6 @@ COLORES_OBRAS_APP = {
     "LICENCIA": {"red": 0.95, "green": 0.50, "blue": 0.50},
 }
 
-# Diccionario para convertir el nombre completo a Sigla para la hoja OCTUBRE
 DICCIONARIO_SIGLAS = {
     "MONTESSORI": "M",
     "SAN CARLOS": "SC",
@@ -99,26 +98,49 @@ DICCIONARIO_SIGLAS = {
     "NO TRABAJA": "NO TRABAJA"
 }
 
+MESES_ES = {
+    1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL",
+    5: "MAYO", 6: "JUNIO", 7: "JULIO", 8: "AGOSTO",
+    9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
+}
+
+# Feriados oficiales Chile (Diciembre 2026: 08 Inmaculada Concepción, 25 Navidad + 2027)
+FERIADOS = [
+    "2026-12-08",
+    "2026-12-25",
+    "2027-01-01"
+]
+
 def obtener_sigla_obra(nombre_obra):
     if not nombre_obra:
         return ""
     limpio = str(nombre_obra).strip().upper()
     return DICCIONARIO_SIGLAS.get(limpio, str(nombre_obra).strip())
 
-FERIADOS = ["2026-12-8", "2026-12-25"]
+def obtener_hoja_resumen_mensual(libro, mes_num=12):
+    """Busca la pestaña del mes activo (ej. DICIEMBRE) y usa OCTUBRE como respaldo."""
+    nombre_mes = MESES_ES.get(mes_num, "DICIEMBRE")
+    for candidato in [nombre_mes, "DICIEMBRE", "NOVIEMBRE", "OCTUBRE"]:
+        try:
+            return libro.worksheet(candidato)
+        except Exception:
+            continue
+    return None
 
-def actualizar_celda_octubre(nombre_trabajador, num_dia, obra_asignada):
-    """Escribe la SIGLA corta en la hoja OCTUBRE y le aplica su color de fondo oficial."""
+def actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_asignada, mes_num=12):
+    """Escribe la SIGLA corta en la hoja mensual activa (ej. DICIEMBRE) y le aplica su color."""
     try:
         libro = conectar_libro()
-        hoja_oct = libro.worksheet("OCTUBRE")
-        valores_oct = hoja_oct.get_all_values()
+        hoja_mes = obtener_hoja_resumen_mensual(libro, mes_num)
+        if not hoja_mes:
+            return
+        valores_mes = hoja_mes.get_all_values()
         
-        if not valores_oct:
+        if not valores_mes:
             return
             
         row_target = -1
-        for idx, fila in enumerate(valores_oct):
+        for idx, fila in enumerate(valores_mes):
             if len(fila) > 0 and str(fila[0]).strip().upper() == str(nombre_trabajador).strip().upper():
                 row_target = idx + 1
                 break
@@ -126,7 +148,7 @@ def actualizar_celda_octubre(nombre_trabajador, num_dia, obra_asignada):
         if row_target == -1:
             return
 
-        cabecera_dias = valores_oct[0]
+        cabecera_dias = valores_mes[0]
         col_target_1idx = -1
         for col_idx, val_cab in enumerate(cabecera_dias):
             if str(val_cab).strip() == str(num_dia).strip():
@@ -144,11 +166,11 @@ def actualizar_celda_octubre(nombre_trabajador, num_dia, obra_asignada):
         if not color_rgb or not obra_asignada:
             color_rgb = {"red": 1.0, "green": 1.0, "blue": 1.0}
 
-        numeric_sheet_id = int(hoja_oct._properties.get("sheetId", 0))
+        numeric_sheet_id = int(hoja_mes._properties.get("sheetId", 0))
 
         # 1. Actualiza el valor de la celda con la sigla corta
         letra_col = gspread.utils.rowcol_to_a1(row_target, col_target_1idx)
-        hoja_oct.update(letra_col, [[sigla_corta]], value_input_option="USER_ENTERED")
+        hoja_mes.update(letra_col, [[sigla_corta]], value_input_option="USER_ENTERED")
 
         # 2. Pinta la celda con el color de la sigla
         libro.batch_update({
@@ -171,7 +193,7 @@ def actualizar_celda_octubre(nombre_trabajador, num_dia, obra_asignada):
             }]
         })
     except Exception as e:
-        print(f"Error actualizando celda en Octubre: {e}")
+        print(f"Error actualizando celda en hoja mensual: {e}")
 
 # ==========================================================
 # FONDO DE PANTALLA PERSONALIZADO (BASE64)
@@ -603,6 +625,64 @@ def conectar_libro():
                 raise e
             time_lib.sleep(1.5)
 
+# ==========================================================
+# PERSISTENCIA GLOBAL DEL CICLO EN GOOGLE SHEETS
+# ==========================================================
+@st.cache_data(ttl=300, show_spinner=False)
+def cargar_ciclo_global():
+    """Lee el ciclo activo desde la hoja CONFIGURACION (Diciembre 2026 por defecto)."""
+    default_ini = date(2026, 12, 1)
+    default_fin = date(2026, 12, 31)
+    try:
+        libro = conectar_libro()
+        try:
+            hoja_cfg = libro.worksheet("CONFIGURACION")
+        except gspread.exceptions.WorksheetNotFound:
+            hoja_cfg = libro.add_worksheet(title="CONFIGURACION", rows=10, cols=4)
+            hoja_cfg.update("A1:B3", [
+                ["CLAVE", "VALOR"],
+                ["CICLO_INICIO", default_ini.strftime("%Y-%m-%d")],
+                ["CICLO_FIN", default_fin.strftime("%Y-%m-%d")]
+            ], value_input_option="RAW")
+            return default_ini, default_fin
+
+        registros = hoja_cfg.get_all_values()
+        ini_val, fin_val = None, None
+        for fila in registros:
+            if len(fila) >= 2:
+                clave = str(fila[0]).strip().upper()
+                valor = str(fila[1]).strip()
+                if clave == "CICLO_INICIO":
+                    try:
+                        ini_val = datetime.strptime(valor, "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+                elif clave == "CICLO_FIN":
+                    try:
+                        fin_val = datetime.strptime(valor, "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+        if ini_val and fin_val:
+            return ini_val, fin_val
+    except Exception:
+        pass
+    return default_ini, default_fin
+
+def guardar_ciclo_global(f_inicio: date, f_fin: date):
+    """Guarda de forma permanente el inicio y término de ciclo en Google Sheets."""
+    libro = conectar_libro()
+    try:
+        hoja_cfg = libro.worksheet("CONFIGURACION")
+    except gspread.exceptions.WorksheetNotFound:
+        hoja_cfg = libro.add_worksheet(title="CONFIGURACION", rows=10, cols=4)
+
+    hoja_cfg.update("A1:B3", [
+        ["CLAVE", "VALOR"],
+        ["CICLO_INICIO", f_inicio.strftime("%Y-%m-%d")],
+        ["CICLO_FIN", f_fin.strftime("%Y-%m-%d")]
+    ], value_input_option="RAW")
+    cargar_ciclo_global.clear()
+
 def obtener_hoja_trabajador_directa(libro, nombre_trabajador):
     nom = nombre_trabajador.strip()
     try:
@@ -727,7 +807,6 @@ def extrae_minutos_texto(t):
     except:
         return 0
 
-# En Octubre, el día 1 es la fila 2, el día 31 es la fila 32
 def fila_segun_dia(dia: int) -> int:
     return 1 + dia
 
@@ -832,6 +911,8 @@ def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
     libro = conectar_libro()
     delta = (f_fin - f_inicio).days + 1
     nuevas_filas = []
+    requests_base = []
+
     for i in range(delta):
         f = f_inicio + timedelta(days=i)
         nom_d = DIAS_MAP[f.weekday()]
@@ -842,8 +923,59 @@ def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
         nom = datos_u["nombre"]
         try:
             h = obtener_hoja_trabajador_directa(libro, nom)
+            numeric_sheet_id = int(h._properties.get("sheetId", 0))
             h.batch_clear(["A2:G40"])
             h.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
+
+            # Limpiar colores previos y pintar sábados, domingos y feriados del nuevo ciclo
+            reqs_hoja = [{
+                "repeatCell": {
+                    "range": {
+                        "sheetId": numeric_sheet_id,
+                        "startRowIndex": 1,
+                        "endRowIndex": 40,
+                        "startColumnIndex": 0,
+                        "endColumnIndex": 7
+                    },
+                    "cell": {
+                        "userEnteredFormat": {
+                            "backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}
+                        }
+                    },
+                    "fields": "userEnteredFormat.backgroundColor"
+                }
+            }]
+
+            for i in range(delta):
+                f = f_inicio + timedelta(days=i)
+                f_iso = f.strftime("%Y-%m-%d")
+                color_rgb = None
+                if f.weekday() == 6 or f_iso in FERIADOS:
+                    color_rgb = {"red": 0.88, "green": 0.80, "blue": 0.98}
+                elif f.weekday() == 5:
+                    color_rgb = {"red": 0.82, "green": 0.90, "blue": 0.98}
+
+                if color_rgb:
+                    reqs_hoja.append({
+                        "repeatCell": {
+                            "range": {
+                                "sheetId": numeric_sheet_id,
+                                "startRowIndex": 1 + i,
+                                "endRowIndex": 2 + i,
+                                "startColumnIndex": 0,
+                                "endColumnIndex": 7
+                            },
+                            "cell": {
+                                "userEnteredFormat": {
+                                    "backgroundColor": color_rgb
+                                }
+                            },
+                            "fields": "userEnteredFormat.backgroundColor"
+                        }
+                    })
+
+            libro.batch_update({"requests": reqs_hoja})
+            time_lib.sleep(0.6)
         except Exception:
             pass
 
@@ -911,22 +1043,11 @@ if "mostrar_horas_admin" not in st.session_state:
 if "ver_pdf_embebido" not in st.session_state:
     st.session_state["ver_pdf_embebido"] = False
 
-# CICLO DE FECHAS PERSISTENTE EN LA URL (Independiente de Google Sheets)
+# CICLO DE FECHAS PERSISTENTE GLOBAL EN GOOGLE SHEETS (No se pierde al reiniciar)
 if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state:
-    # Intentamos leer si ya hay fechas guardadas en la URL de la app
-    param_ini = st.query_params.get("ciclo_ini")
-    param_fin = st.query_params.get("ciclo_fin")
-    
-    if param_ini and param_fin:
-        try:
-            st.session_state["ciclo_inicio"] = datetime.strptime(param_ini, "%Y-%m-%d").date()
-            st.session_state["ciclo_fin"] = datetime.strptime(param_fin, "%Y-%m-%d").date()
-        except:
-            st.session_state["ciclo_inicio"] = date(2026, 12, 1)
-            st.session_state["ciclo_fin"] = date(2026, 12, 31)
-    else:
-        st.session_state["ciclo_inicio"] = date(2026, 12, 1)
-        st.session_state["ciclo_fin"] = date(2026, 12, 31)
+    ciclo_ini_db, ciclo_fin_db = cargar_ciclo_global()
+    st.session_state["ciclo_inicio"] = ciclo_ini_db
+    st.session_state["ciclo_fin"] = ciclo_fin_db
 
 token_url = query_params.get("session")
 
@@ -967,11 +1088,6 @@ delta_dias = (fin_mes - inicio_mes).days + 1
 fechas_periodo = [inicio_mes + timedelta(days=i) for i in range(delta_dias)]
 dias_validos_periodo = {f.day for f in fechas_periodo}
 
-MESES_ES = {
-    1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL",
-    5: "MAYO", 6: "JUNIO", 7: "JULIO", 8: "AGOSTO",
-    9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
-}
 nombre_mes_dinamico = f"{MESES_ES[fin_mes.month]} {fin_mes.year}"
 
 # ==========================================================
@@ -1069,7 +1185,7 @@ else:
 
         st.caption("Ajustes del sistema y control global de personal.")
 
-        with st.expander("🏗️️ Gestión de Personal y Obras"):
+        with st.expander("🏗 Gestión de Personal y Obras"):
             pestana_trab, pestana_obr = st.tabs(["👤 Agregar Trabajador", "🏗️ Agregar Obra"])
 
             with pestana_trab:
@@ -1189,9 +1305,9 @@ else:
                                 st.error(f"Error al guardar obra: {err_obr}")
 
         with st.expander("🎨 Herramientas de Mantenimiento"):
-            st.caption("Sincroniza, colorea masivamente y coloca ceros en las filas de Hora Extra y Hora Recargo vacías.")
+            st.caption(f"Sincroniza, colorea masivamente y coloca ceros en las filas de Hora Extra y Hora Recargo vacías ({MESES_ES[fin_mes.month]}).")
             if st.button("🖌️ Ejecutar Sincronización y Rellenar Ceros", use_container_width=True):
-                with st.spinner("Procesando hojas OBRAS y OCTUBRE de forma segura..."):
+                with st.spinner(f"Procesando hojas OBRAS y {MESES_ES[fin_mes.month]} de forma segura..."):
                     try:
                         libro_m = conectar_libro()
                         
@@ -1221,59 +1337,60 @@ else:
                             libro_m.batch_update({"requests": reqs_o})
                             time_lib.sleep(1.5)
 
-                        # 2. Sincronizar OCTUBRE: Ceros en filas HORA (Extra y Recargo), siglas y colores en Obras
-                        hoja_s = libro_m.worksheet("OCTUBRE")
-                        valores_s = hoja_s.get_all_values()
-                        reqs_s = []
-                        celdas_a_actualizar = []
+                        # 2. Sincronizar hoja mensual activa (ej. DICIEMBRE)
+                        hoja_s = obtener_hoja_resumen_mensual(libro_m, fin_mes.month)
+                        if hoja_s:
+                            valores_s = hoja_s.get_all_values()
+                            reqs_s = []
+                            celdas_a_actualizar = []
 
-                        for row_idx, fila in enumerate(valores_s):
-                            if row_idx > 0 and len(fila) > 0 and fila[0].strip():
-                                nombre_txt = fila[0].strip().upper()
-                                
-                                if "HORA" in nombre_txt:
-                                    for col_idx in range(1, min(32, len(fila))):
-                                        txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
-                                        if not txt_celda or txt_celda == "NONE":
-                                            letra_col = gspread.utils.rowcol_to_a1(row_idx + 1, col_idx + 1)
-                                            letra_col_limpia = "".join([c for c in letra_col if c.isalpha()])
-                                            celdas_a_actualizar.append({
-                                                'range': f"{letra_col_limpia}{row_idx + 1}",
-                                                'values': [[0]]
-                                            })
-                                else:
-                                    for col_idx in range(1, min(32, len(fila))):
-                                        txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
-                                        if txt_celda and txt_celda != "0":
-                                            sigla_c = obtener_sigla_obra(txt_celda)
-                                            col_c = COLORES_OBRAS_APP.get(sigla_c.upper(), COLORES_OBRAS_APP.get(txt_celda, {"red": 1.0, "green": 1.0, "blue": 1.0}))
-                                            reqs_s.append({
-                                                "repeatCell": {
-                                                    "range": {
-                                                        "sheetId": hoja_s.id,
-                                                        "startRowIndex": row_idx,
-                                                        "endRowIndex": row_idx + 1,
-                                                        "startColumnIndex": col_idx,
-                                                        "endColumnIndex": col_idx + 1
-                                                    },
-                                                    "cell": {"userEnteredFormat": {"backgroundColor": col_c}},
-                                                    "fields": "userEnteredFormat.backgroundColor"
-                                                }
-                                            })
+                            for row_idx, fila in enumerate(valores_s):
+                                if row_idx > 0 and len(fila) > 0 and fila[0].strip():
+                                    nombre_txt = fila[0].strip().upper()
+                                    
+                                    if "HORA" in nombre_txt:
+                                        for col_idx in range(1, min(32, len(fila))):
+                                            txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
+                                            if not txt_celda or txt_celda == "NONE":
+                                                letra_col = gspread.utils.rowcol_to_a1(row_idx + 1, col_idx + 1)
+                                                letra_col_limpia = "".join([c for c in letra_col if c.isalpha()])
+                                                celdas_a_actualizar.append({
+                                                    'range': f"{letra_col_limpia}{row_idx + 1}",
+                                                    'values': [[0]]
+                                                })
+                                    else:
+                                        for col_idx in range(1, min(32, len(fila))):
+                                            txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
+                                            if txt_celda and txt_celda != "0":
+                                                sigla_c = obtener_sigla_obra(txt_celda)
+                                                col_c = COLORES_OBRAS_APP.get(sigla_c.upper(), COLORES_OBRAS_APP.get(txt_celda, {"red": 1.0, "green": 1.0, "blue": 1.0}))
+                                                reqs_s.append({
+                                                    "repeatCell": {
+                                                        "range": {
+                                                            "sheetId": hoja_s.id,
+                                                            "startRowIndex": row_idx,
+                                                            "endRowIndex": row_idx + 1,
+                                                            "startColumnIndex": col_idx,
+                                                            "endColumnIndex": col_idx + 1
+                                                        },
+                                                        "cell": {"userEnteredFormat": {"backgroundColor": col_c}},
+                                                        "fields": "userEnteredFormat.backgroundColor"
+                                                    }
+                                                })
 
-                        if reqs_s:
-                            chunk = 150
-                            for i in range(0, len(reqs_s), chunk):
-                                libro_m.batch_update({"requests": reqs_s[i:i+chunk]})
-                                time_lib.sleep(1.2)
+                            if reqs_s:
+                                chunk = 150
+                                for i in range(0, len(reqs_s), chunk):
+                                    libro_m.batch_update({"requests": reqs_s[i:i+chunk]})
+                                    time_lib.sleep(1.2)
 
-                        if celdas_a_actualizar:
-                            chunk_c = 100
-                            for i in range(0, len(celdas_a_actualizar), chunk_c):
-                                hoja_s.batch_update(celdas_a_actualizar[i:i+chunk_c], value_input_option='USER_ENTERED')
-                                time_lib.sleep(1.2)
+                            if celdas_a_actualizar:
+                                chunk_c = 100
+                                for i in range(0, len(celdas_a_actualizar), chunk_c):
+                                    hoja_s.batch_update(celdas_a_actualizar[i:i+chunk_c], value_input_option='USER_ENTERED')
+                                    time_lib.sleep(1.2)
 
-                        st.success("¡Sincronización completada sin errores y con ceros aplicados en Hora Extra y Recargo!")
+                        st.success("¡Sincronización completada sin errores y con ceros aplicados!")
                     except Exception as err_c:
                         st.error(f"Error en la sincronización: {err_c}")
 
@@ -1307,18 +1424,17 @@ else:
                 nuevo_fin = st.date_input("Término de Ciclo", value=st.session_state["ciclo_fin"])
 
             if st.button("💾 Guardar Nuevo Rango de Fechas", use_container_width=True):
-                st.session_state["ciclo_inicio"] = nuevo_inicio
-                st.session_state["ciclo_fin"] = nuevo_fin
-                
-                # Guardamos las fechas en la URL de forma permanente para esta sesión/navegador
-                st.query_params["ciclo_ini"] = nuevo_inicio.strftime("%Y-%m-%d")
-                st.query_params["ciclo_fin"] = nuevo_fin.strftime("%Y-%m-%d")
-                
-                obtener_resumen_individual_optimizado.clear()
-                st.success("¡Rango de fechas actualizado y guardado!")
-                st.rerun()
+                with st.spinner("Guardando ciclo global en Google Sheets..."):
+                    try:
+                        guardar_ciclo_global(nuevo_inicio, nuevo_fin)
+                        st.session_state["ciclo_inicio"] = nuevo_inicio
+                        st.session_state["ciclo_fin"] = nuevo_fin
+                        obtener_resumen_individual_optimizado.clear()
+                        st.success("¡Rango de fechas guardado permanentemente para todos los usuarios!")
+                        st.rerun()
+                    except Exception as err_cfg:
+                        st.error(f"Error al guardar ciclo: {err_cfg}")
 
-            # Estas quedan alineadas con el 'if' de arriba (fuera del botón, pero dentro del expander)
             st.write("")
             col_b_ciclo1, col_b_ciclo2 = st.columns(2)
             with col_b_ciclo1:
@@ -1338,6 +1454,9 @@ else:
             with col_b_ciclo2:
                 if st.button("🔄 Reiniciar Hojas para Nuevo Ciclo", use_container_width=True):
                     with st.spinner("Reorganizando hojas de todo el personal en Google Sheets..."):
+                        guardar_ciclo_global(nuevo_inicio, nuevo_fin)
+                        st.session_state["ciclo_inicio"] = nuevo_inicio
+                        st.session_state["ciclo_fin"] = nuevo_fin
                         reiniciar_hojas_nuevo_ciclo(nuevo_inicio, nuevo_fin, usuarios_autorizados)
                         if "filas_planilla" in st.session_state: del st.session_state["filas_planilla"]
                         obtener_resumen_individual_optimizado.clear()
@@ -1449,7 +1568,7 @@ else:
             if "vista_actual" not in st.session_state:
                 st.session_state["vista_actual"] = "REGISTRO"
 
-            val_default = etiqueta_mes if st.session_state["vista_actual"] in ["OCTUBRE", "REGISTRO"] else "📊 RESUMEN DEL MES"
+            val_default = etiqueta_mes if st.session_state["vista_actual"] in ["OCTUBRE", "DICIEMBRE", "REGISTRO"] else "📊 RESUMEN DEL MES"
 
             seleccion = st.pills(
                 "",
@@ -1467,7 +1586,7 @@ else:
                 st.rerun()
 
         with c_gear:
-            with st.popover("⚙️️"):
+            with st.popover("⚙"):
                 st.markdown(f"**👤 {nombre_trabajador}**")
                 if es_admin:
                     st.markdown("🔑 *Rol: Administrador*")
@@ -1476,6 +1595,7 @@ else:
                 if st.button("🔄 Actualizar Mis Horas", use_container_width=True):
                     if "filas_planilla" in st.session_state:
                         del st.session_state["filas_planilla"]
+                    cargar_ciclo_global.clear()
                     obtener_resumen_individual_optimizado.clear()
                     st.rerun()
 
@@ -1575,7 +1695,7 @@ else:
         registros_tabla = sorted(registros_tabla, key=lambda x: x["DÍA"])
 
         # VISTA A: REGISTRO DIARIO
-        if st.session_state["vista_actual"] in ["OCTUBRE", "REGISTRO"]:
+        if st.session_state["vista_actual"] in ["OCTUBRE", "DICIEMBRE", "REGISTRO"]:
             st.subheader(f"{nombre_mes_dinamico}")
             
             val_hn_str = minutos_a_hora_str(total_hn)
@@ -1674,8 +1794,8 @@ else:
                                             hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
                                             hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
 
-                                        # 2. ESCRIBE LA SIGLA CORTA DIRECTAMENTE EN OCTUBRE Y LA PINTA
-                                        actualizar_celda_octubre(nombre_trabajador, num_dia, obra_nombre_completo)
+                                        # 2. ESCRIBE LA SIGLA CORTA EN LA HOJA MENSUAL ACTIVA Y LA PINTA
+                                        actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_nombre_completo, fin_mes.month)
 
                                         if "filas_planilla" in st.session_state:
                                             del st.session_state["filas_planilla"]
@@ -1824,8 +1944,8 @@ else:
                                         hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
                                         hoja_usuario.update(f"G{fila_n}", [[obra_edit_completa]], value_input_option="USER_ENTERED")
 
-                                    # 2. Actualiza la sigla y el color en OCTUBRE
-                                    actualizar_celda_octubre(nombre_trabajador, d, obra_edit_completa)
+                                    # 2. Actualiza la sigla y el color en la hoja mensual activa
+                                    actualizar_celda_mes_resumen(nombre_trabajador, d, obra_edit_completa, fin_mes.month)
 
                                     if "filas_planilla" in st.session_state:
                                         del st.session_state["filas_planilla"]
@@ -1838,7 +1958,7 @@ else:
                                 hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["", ""]], value_input_option="USER_ENTERED")
                                 hoja_usuario.update(f"G{fila_n}", [[""]], value_input_option="USER_ENTERED")
 
-                                actualizar_celda_octubre(nombre_trabajador, d, "")
+                                actualizar_celda_mes_resumen(nombre_trabajador, d, "", fin_mes.month)
 
                                 if "filas_planilla" in st.session_state:
                                     del st.session_state["filas_planilla"]
