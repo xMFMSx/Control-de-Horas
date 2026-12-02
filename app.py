@@ -104,7 +104,6 @@ MESES_ES = {
     9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
 }
 
-# Feriados oficiales Chile (Diciembre 2026: 08 Inmaculada Concepción, 25 Navidad + 2027)
 FERIADOS = [
     "2026-12-08",
     "2026-12-25",
@@ -120,7 +119,6 @@ def obtener_sigla_obra(nombre_obra):
     return DICCIONARIO_SIGLAS.get(limpio, str(nombre_obra).strip())
 
 def obtener_hoja_resumen_mensual(libro, mes_num=12):
-    """Busca la pestaña del mes activo (ej. DICIEMBRE) y usa OCTUBRE como respaldo."""
     nombre_mes = MESES_ES.get(mes_num, "DICIEMBRE")
     for candidato in [nombre_mes, "DICIEMBRE", "NOVIEMBRE", "OCTUBRE"]:
         try:
@@ -130,14 +128,12 @@ def obtener_hoja_resumen_mensual(libro, mes_num=12):
     return None
 
 def actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_asignada, mes_num=12):
-    """Escribe la SIGLA corta en la hoja mensual activa (ej. DICIEMBRE) y le aplica su color."""
     try:
         libro = conectar_libro()
         hoja_mes = obtener_hoja_resumen_mensual(libro, mes_num)
         if not hoja_mes:
             return
         valores_mes = hoja_mes.get_all_values()
-        
         if not valores_mes:
             return
             
@@ -146,7 +142,6 @@ def actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_asignada, mes_
             if len(fila) > 0 and str(fila[0]).strip().upper() == str(nombre_trabajador).strip().upper():
                 row_target = idx + 1
                 break
-        
         if row_target == -1:
             return
 
@@ -156,7 +151,6 @@ def actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_asignada, mes_
             if str(val_cab).strip() == str(num_dia).strip():
                 col_target_1idx = col_idx + 1
                 break
-                
         if col_target_1idx == -1:
             return
 
@@ -164,17 +158,13 @@ def actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_asignada, mes_
         color_rgb = COLORES_OBRAS_APP.get(sigla_corta.upper())
         if not color_rgb and obra_asignada:
             color_rgb = COLORES_OBRAS_APP.get(str(obra_asignada).strip().upper())
-            
         if not color_rgb or not obra_asignada:
             color_rgb = {"red": 1.0, "green": 1.0, "blue": 1.0}
 
         numeric_sheet_id = int(hoja_mes._properties.get("sheetId", 0))
-
-        # 1. Actualiza el valor de la celda con la sigla corta
         letra_col = gspread.utils.rowcol_to_a1(row_target, col_target_1idx)
         hoja_mes.update(letra_col, [[sigla_corta]], value_input_option="USER_ENTERED")
 
-        # 2. Pinta la celda con el color de la sigla
         libro.batch_update({
             "requests": [{
                 "repeatCell": {
@@ -632,7 +622,6 @@ def conectar_libro():
 # ==========================================================
 @st.cache_data(ttl=300, show_spinner=False)
 def cargar_ciclo_global():
-    """Lee el ciclo activo desde la hoja CONFIGURACION (Diciembre 2026 por defecto)."""
     default_ini = date(2026, 12, 1)
     default_fin = date(2026, 12, 31)
     try:
@@ -671,7 +660,6 @@ def cargar_ciclo_global():
     return default_ini, default_fin
 
 def guardar_ciclo_global(f_inicio: date, f_fin: date):
-    """Guarda de forma permanente el inicio y término de ciclo en Google Sheets."""
     libro = conectar_libro()
     try:
         hoja_cfg = libro.worksheet("CONFIGURACION")
@@ -728,14 +716,9 @@ def cargar_trabajadores():
         return {}
 
 # ==========================================================
-# GESTIÓN DE OBRAS: NOMBRES, RENOMBRADO Y ESTADO ACTIVA
+# GESTIÓN DE OBRAS: LISTA COMPLETA, RENOMBRAR Y ACTIVAR/OCULTAR
 # ==========================================================
-@st.cache_data(ttl=120, show_spinner=False)
-def cargar_detalle_obras():
-    """
-    Devuelve una lista de diccionarios con todas las obras de la hoja OBRAS:
-    [{"fila_idx": int, "codigo": str, "nombre": str, "activa": bool}, ...]
-    """
+def _leer_obras_desde_sheets():
     default_obras = [
         {"fila_idx": 2, "codigo": "1", "nombre": "Lote 1", "activa": True},
         {"fila_idx": 3, "codigo": "2", "nombre": "Lote 4", "activa": True},
@@ -780,9 +763,13 @@ def cargar_detalle_obras():
     except Exception:
         return default_obras
 
+def obtener_detalle_obras(forzar_recarga=False):
+    if forzar_recarga or "detalle_obras_cache" not in st.session_state:
+        st.session_state["detalle_obras_cache"] = _leer_obras_desde_sheets()
+    return st.session_state["detalle_obras_cache"]
+
 def cargar_obras(solo_activas=True):
-    """Devuelve la lista de nombres de obras (filtrada por activas si solo_activas=True)."""
-    detalles = cargar_detalle_obras()
+    detalles = obtener_detalle_obras()
     obras_base = [
         d["nombre"] for d in detalles
         if (not solo_activas) or d["activa"]
@@ -796,21 +783,18 @@ def cargar_obras(solo_activas=True):
             lista_final.append(opc)
     return lista_final
 
-def actualizar_obra_admin(fila_idx: int, nuevo_nombre: str, activa: bool):
-    """Renombra una obra y actualiza su estado ACTIVA (SI / NO) en la hoja OBRAS."""
+def guardar_fila_obra_sheets(fila_idx: int, nuevo_nombre: str, activa: bool):
+    """Actualiza nombre y estado ACTIVA en la hoja OBRAS y refresca caché local."""
     libro = conectar_libro()
     hoja_o = libro.worksheet("OBRAS")
-    encabezado = [str(c).strip().upper() for c in hoja_o.row_values(1)]
-    col_activa_1idx = (encabezado.index("ACTIVA") + 1) if "ACTIVA" in encabezado else 3
+    estado_txt = "SI" if activa else "NO"
+    hoja_o.update(f"B{fila_idx}:C{fila_idx}", [[nuevo_nombre.strip(), estado_txt]], value_input_option="RAW")
 
-    if col_activa_1idx >= 3 and not encabezado:
-        hoja_o.update("A1:C1", [["ID", "OBRA", "ACTIVA"]], value_input_option="RAW")
-    elif "ACTIVA" not in encabezado:
-        hoja_o.update_cell(1, col_activa_1idx, "ACTIVA")
-
-    hoja_o.update_cell(fila_idx, 2, nuevo_nombre.strip())
-    hoja_o.update_cell(fila_idx, col_activa_1idx, "SI" if activa else "NO")
-    cargar_detalle_obras.clear()
+    for item in st.session_state.get("detalle_obras_cache", []):
+        if item["fila_idx"] == fila_idx:
+            item["nombre"] = nuevo_nombre.strip()
+            item["activa"] = activa
+            break
 
 @st.cache_data(ttl=300, show_spinner=False)
 def obtener_resumen_individual_optimizado(nombres_tupla):
@@ -1098,6 +1082,10 @@ if "mostrar_horas_admin" not in st.session_state:
     st.session_state["mostrar_horas_admin"] = False
 if "ver_pdf_embebido" not in st.session_state:
     st.session_state["ver_pdf_embebido"] = False
+if "obra_editando_fila" not in st.session_state:
+    st.session_state["obra_editando_fila"] = None
+if "mostrar_form_agregar_obra" not in st.session_state:
+    st.session_state["mostrar_form_agregar_obra"] = False
 
 if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state:
     ciclo_ini_db, ciclo_fin_db = cargar_ciclo_global()
@@ -1241,10 +1229,9 @@ else:
         st.caption("Ajustes del sistema y control global de personal.")
 
         with st.expander("🏗 Gestión de Personal y Obras"):
-            pestana_trab, pestana_obr, pestana_admin_obr = st.tabs([
+            pestana_trab, pestana_obr = st.tabs([
                 "👤 Agregar Trabajador",
-                "🏗️ Agregar Obra",
-                "✏️ Renombrar / Activar Obras"
+                "🏗️ Obras"
             ])
 
             with pestana_trab:
@@ -1337,83 +1324,103 @@ else:
                                 st.error(f"Error al registrar trabajador: {err_trab}")
 
             with pestana_obr:
-                with st.form("form_nueva_obra"):
-                    col_o1, col_o2 = st.columns([55, 20])
-                    with col_o1:
-                        nombre_nueva_obra = st.text_input("Nombre del Proyecto / Obra (Ej: Lote 15)")
-                    with col_o2:
-                        nueva_activa = st.checkbox("Activa", value=True)
-                    btn_crear_obra = st.form_submit_button("➕ Registrar Obra", use_container_width=True)
+                c_tit_o, c_btn_add_o = st.columns([78, 22])
+                with c_tit_o:
+                    st.markdown("**Lista completa de obras**")
+                with c_btn_add_o:
+                    if st.button("➕ Agregar", key="btn_toggle_add_obra", use_container_width=True):
+                        st.session_state["mostrar_form_agregar_obra"] = not st.session_state["mostrar_form_agregar_obra"]
+                        st.rerun()
 
-                    if btn_crear_obra:
-                        obra_limpia = nombre_nueva_obra.strip()
-                        if not obra_limpia:
-                            st.warning("⚠️ Debes escribir el nombre de la obra.")
-                        elif any(obra_limpia.upper() == o.upper() for o in lista_obras):
-                            st.error("❌ Esta obra ya existe en la lista.")
-                        else:
-                            try:
-                                libro_admin = conectar_libro()
-                                hoja_o = libro_admin.worksheet("OBRAS")
-                                filas_actuales = len(hoja_o.get_all_values())
-                                hoja_o.append_row([str(filas_actuales), obra_limpia, "SI" if nueva_activa else "NO"])
-                                cargar_detalle_obras.clear()
-                                st.rerun()
-                            except Exception as err_obr:
-                                st.error(f"Error al guardar obra: {err_obr}")
+                if st.session_state["mostrar_form_agregar_obra"]:
+                    with st.form("form_agregar_obra_inline"):
+                        col_n1, col_n2 = st.columns([75, 25])
+                        with col_n1:
+                            txt_nueva_obra = st.text_input("Nombre de la nueva obra (Ej: Lote 15)", label_visibility="collapsed", placeholder="Nombre de la nueva obra (Ej: Lote 15)")
+                        with col_n2:
+                            chk_nueva_activa = st.checkbox("Activa", value=True)
+                        btn_ok_nueva = st.form_submit_button("💾 Guardar Obra", use_container_width=True)
 
-            with pestana_admin_obr:
-                detalles_obras = cargar_detalle_obras()
-                if detalles_obras:
-                    etiquetas_sel = [
-                        f"{d['nombre']} ({'Activa' if d['activa'] else 'Oculta'})"
-                        for d in detalles_obras
-                    ]
-                    idx_sel = st.selectbox(
-                        "Seleccionar Obra para editar",
-                        options=range(len(detalles_obras)),
-                        format_func=lambda i: etiquetas_sel[i],
-                        key="sel_obra_editar"
-                    )
-                    obra_sel = detalles_obras[idx_sel]
-
-                    with st.form(key=f"form_editar_obra_{obra_sel['fila_idx']}"):
-                        c_ed1, c_ed2 = st.columns([65, 35])
-                        with c_ed1:
-                            nuevo_nombre_ed = st.text_input(
-                                "Nombre visible (respeta mayúsculas y minúsculas)",
-                                value=obra_sel["nombre"]
-                            )
-                        with c_ed2:
-                            st.write("")
-                            st.write("")
-                            activa_ed = st.checkbox(
-                                "Visible para todos los trabajadores",
-                                value=obra_sel["activa"]
-                            )
-
-                        btn_guardar_obra_ed = st.form_submit_button(
-                            "💾 Guardar Nombre y Estado",
-                            use_container_width=True
-                        )
-
-                        if btn_guardar_obra_ed:
-                            nombre_final = nuevo_nombre_ed.strip()
-                            if not nombre_final:
-                                st.warning("⚠️ El nombre de la obra no puede quedar vacío.")
+                        if btn_ok_nueva:
+                            obra_limpia = txt_nueva_obra.strip()
+                            todas_actuales = obtener_detalle_obras()
+                            if not obra_limpia:
+                                st.warning("⚠️ Escribe un nombre para la obra.")
+                            elif any(obra_limpia.upper() == o["nombre"].upper() for o in todas_actuales):
+                                st.error("❌ Esa obra ya existe.")
                             else:
                                 try:
-                                    actualizar_obra_admin(
-                                        fila_idx=obra_sel["fila_idx"],
-                                        nuevo_nombre=nombre_final,
-                                        activa=activa_ed
-                                    )
-                                    st.success(f"Obra actualizada: **{nombre_final}** ({'Activa' if activa_ed else 'Oculta para trabajadores'}).")
+                                    libro_admin = conectar_libro()
+                                    hoja_o = libro_admin.worksheet("OBRAS")
+                                    siguiente_id = str(len(todas_actuales) + 1)
+                                    nueva_fila_idx = len(todas_actuales) + 2
+                                    estado_str = "SI" if chk_nueva_activa else "NO"
+                                    hoja_o.update(f"A{nueva_fila_idx}:C{nueva_fila_idx}", [[siguiente_id, obra_limpia, estado_str]], value_input_option="RAW")
+                                    st.session_state["detalle_obras_cache"] = todas_actuales + [{
+                                        "fila_idx": nueva_fila_idx,
+                                        "codigo": siguiente_id,
+                                        "nombre": obra_limpia,
+                                        "activa": chk_nueva_activa,
+                                    }]
+                                    st.session_state["mostrar_form_agregar_obra"] = False
                                     st.rerun()
-                                except Exception as err_ed:
-                                    st.error(f"Error al actualizar obra: {err_ed}")
-                else:
-                    st.info("No hay obras registradas en la hoja OBRAS.")
+                                except Exception as err_obr:
+                                    st.error(f"Error al agregar obra: {err_obr}")
+
+                detalles_obras = obtener_detalle_obras()
+                for item_o in detalles_obras:
+                    f_idx = item_o["fila_idx"]
+                    nom_o = item_o["nombre"]
+                    est_o = item_o["activa"]
+
+                    c_chk, c_nom, c_ren = st.columns([12, 74, 14])
+                    with c_chk:
+                        nuevo_estado = st.checkbox(
+                            "Activa",
+                            value=est_o,
+                            key=f"chk_obra_{f_idx}",
+                            label_visibility="collapsed"
+                        )
+                        if nuevo_estado != est_o:
+                            try:
+                                guardar_fila_obra_sheets(f_idx, nom_o, nuevo_estado)
+                                st.rerun()
+                            except Exception as e_chk:
+                                st.error(f"Error al cambiar estado: {e_chk}")
+
+                    with c_nom:
+                        icono_estado = "✔" if est_o else "✖"
+                        color_txt = "#4ade80" if est_o else "#9ca3af"
+                        st.markdown(
+                            f'<div style="padding:6px 4px; font-size:0.84rem; color:{color_txt}; font-weight:600;">'
+                            f'{icono_estado} {nom_o}'
+                            f'</div>',
+                            unsafe_allow_html=True
+                        )
+
+                    with c_ren:
+                        if st.button("✏️", key=f"btn_ren_obra_{f_idx}", use_container_width=True):
+                            st.session_state["obra_editando_fila"] = None if st.session_state["obra_editando_fila"] == f_idx else f_idx
+                            st.rerun()
+
+                    if st.session_state["obra_editando_fila"] == f_idx:
+                        with st.form(key=f"form_ren_obra_{f_idx}"):
+                            c_in_r, c_btn_r = st.columns([75, 25])
+                            with c_in_r:
+                                nombre_ren = st.text_input("Nuevo nombre", value=nom_o, label_visibility="collapsed")
+                            with c_btn_r:
+                                btn_save_r = st.form_submit_button("Guardar", use_container_width=True)
+                            if btn_save_r:
+                                nombre_ren_limpio = nombre_ren.strip()
+                                if not nombre_ren_limpio:
+                                    st.warning("⚠️ El nombre no puede estar vacío.")
+                                else:
+                                    try:
+                                        guardar_fila_obra_sheets(f_idx, nombre_ren_limpio, est_o)
+                                        st.session_state["obra_editando_fila"] = None
+                                        st.rerun()
+                                    except Exception as e_ren:
+                                        st.error(f"Error al renombrar: {e_ren}")
 
         with st.expander("🎨 Herramientas de Mantenimiento"):
             st.caption(f"Sincroniza, colorea masivamente y coloca ceros en las filas de Hora Extra y Hora Recargo vacías ({MESES_ES[fin_mes.month]}).")
@@ -1422,7 +1429,6 @@ else:
                     try:
                         libro_m = conectar_libro()
                         
-                        # 1. Colorear OBRAS
                         hoja_o = libro_m.worksheet("OBRAS")
                         filas_o = hoja_o.get_all_values()[1:]
                         reqs_o = []
@@ -1448,7 +1454,6 @@ else:
                             libro_m.batch_update({"requests": reqs_o})
                             time_lib.sleep(1.5)
 
-                        # 2. Sincronizar hoja mensual activa (ej. DICIEMBRE)
                         hoja_s = obtener_hoja_resumen_mensual(libro_m, fin_mes.month)
                         if hoja_s:
                             valores_s = hoja_s.get_all_values()
@@ -1707,7 +1712,7 @@ else:
                     if "filas_planilla" in st.session_state:
                         del st.session_state["filas_planilla"]
                     cargar_ciclo_global.clear()
-                    cargar_detalle_obras.clear()
+                    obtener_detalle_obras(forzar_recarga=True)
                     obtener_resumen_individual_optimizado.clear()
                     st.rerun()
 
