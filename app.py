@@ -911,7 +911,6 @@ def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
     libro = conectar_libro()
     delta = (f_fin - f_inicio).days + 1
     nuevas_filas = []
-    requests_base = []
 
     for i in range(delta):
         f = f_inicio + timedelta(days=i)
@@ -1281,17 +1280,17 @@ else:
                 with st.form("form_nueva_obra"):
                     col_o1, col_o2 = st.columns([70, 30])
                     with col_o1:
-                        nombre_nueva_obra = st.text_input("Nombre del Proyecto / Obra (Ej: LOTE 15)")
+                        nombre_nueva_obra = st.text_input("Nombre del Proyecto / Obra (Ej: Lote 15)")
                     with col_o2:
                         st.write("")
                         st.write("")
                         btn_crear_obra = st.form_submit_button("➕ Registrar Obra", use_container_width=True)
 
                     if btn_crear_obra:
-                        obra_limpia = nombre_nueva_obra.strip().upper()
+                        obra_limpia = nombre_nueva_obra.strip()
                         if not obra_limpia:
                             st.warning("⚠️ Debes escribir el nombre de la obra.")
-                        elif any(obra_limpia == o.upper() for o in lista_obras):
+                        elif any(obra_limpia.upper() == o.upper() for o in lista_obras):
                             st.error("❌ Esta obra ya existe en la lista.")
                         else:
                             try:
