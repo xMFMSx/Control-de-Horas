@@ -541,6 +541,18 @@ div[data-testid="stHorizontalBlock"]:has(.contenedor-tabla-6) > div:last-child b
     transform: translateY(6px) !important;
 }
 
+/* Fila compacta de lista de obras en Admin */
+.fila-obra-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    background-color: var(--bg-contenedor);
+    border: 1px solid var(--borde);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+}
+
 div[data-testid="stDownloadButton"] > button {
     width: 100% !important;
     background-color: var(--bg-contenedor) !important;
@@ -600,7 +612,7 @@ def verificar_token(token: str):
         return None
     return None
 
-@st.cache_resource(ttl=300)
+@st.cache_resource(ttl=600)
 def conectar_libro():
     scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
     for intento in range(4):
@@ -617,10 +629,29 @@ def conectar_libro():
                 raise e
             time_lib.sleep(1.5)
 
+def obtener_hoja_cacheada(titulo_hoja: str):
+    """Obtiene y guarda en session_state la referencia a una worksheet para evitar lecturas repetidas."""
+    clave = f"ws_obj_{titulo_hoja.strip().upper()}"
+    if clave in st.session_state:
+        return st.session_state[clave]
+    libro = conectar_libro()
+    try:
+        ws = libro.worksheet(titulo_hoja.strip())
+    except Exception:
+        ws = None
+        for candidato in libro.worksheets():
+            if candidato.title.strip().upper() == titulo_hoja.strip().upper():
+                ws = candidato
+                break
+        if ws is None:
+            raise gspread.exceptions.WorksheetNotFound(titulo_hoja)
+    st.session_state[clave] = ws
+    return ws
+
 # ==========================================================
 # PERSISTENCIA GLOBAL DEL CICLO EN GOOGLE SHEETS
 # ==========================================================
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False)
 def cargar_ciclo_global():
     default_ini = date(2026, 12, 1)
     default_fin = date(2026, 12, 31)
@@ -716,7 +747,7 @@ def cargar_trabajadores():
         return {}
 
 # ==========================================================
-# GESTIÓN DE OBRAS: LISTA COMPLETA, RENOMBRAR Y ACTIVAR/OCULTAR
+# GESTIÓN DE OBRAS: LISTA COMPLETA + GUARDADO BATCH SIN [429]
 # ==========================================================
 def _leer_obras_desde_sheets():
     default_obras = [
@@ -726,8 +757,7 @@ def _leer_obras_desde_sheets():
         {"fila_idx": 5, "codigo": "4", "nombre": "Montessori", "activa": True},
     ]
     try:
-        libro = conectar_libro()
-        hoja_o = libro.worksheet("OBRAS")
+        hoja_o = obtener_hoja_cacheada("OBRAS")
         todas = hoja_o.get_all_values()
         if len(todas) <= 1:
             return default_obras
@@ -783,18 +813,33 @@ def cargar_obras(solo_activas=True):
             lista_final.append(opc)
     return lista_final
 
-def guardar_fila_obra_sheets(fila_idx: int, nuevo_nombre: str, activa: bool):
-    """Actualiza nombre y estado ACTIVA en la hoja OBRAS y refresca caché local."""
-    libro = conectar_libro()
-    hoja_o = libro.worksheet("OBRAS")
-    estado_txt = "SI" if activa else "NO"
-    hoja_o.update(f"B{fila_idx}:C{fila_idx}", [[nuevo_nombre.strip(), estado_txt]], value_input_option="RAW")
+def sincronizar_todas_las_obras_a_sheets(lista_obras_detalle):
+    """Escribe todas las obras (nombres y estado SI/NO) en una sola operación batch."""
+    hoja_o = obtener_hoja_cacheada("OBRAS")
+    encabezado = [str(c).strip().upper() for c in hoja_o.row_values(1)]
+    col_activa_1idx = (encabezado.index("ACTIVA") + 1) if "ACTIVA" in encabezado else 3
 
-    for item in st.session_state.get("detalle_obras_cache", []):
-        if item["fila_idx"] == fila_idx:
-            item["nombre"] = nuevo_nombre.strip()
-            item["activa"] = activa
-            break
+    if not encabezado:
+        hoja_o.update("A1:C1", [["ID", "OBRA", "ACTIVA"]], value_input_option="RAW")
+        col_activa_1idx = 3
+    elif "ACTIVA" not in encabezado:
+        hoja_o.update_cell(1, col_activa_1idx, "ACTIVA")
+
+    letra_col_act = gspread.utils.rowcol_to_a1(1, col_activa_1idx)[0]
+    actualizaciones = []
+    for item in lista_obras_detalle:
+        f_idx = item["fila_idx"]
+        actualizaciones.append({
+            "range": f"B{f_idx}:B{f_idx}",
+            "values": [[item["nombre"].strip()]]
+        })
+        actualizaciones.append({
+            "range": f"{letra_col_act}{f_idx}:{letra_col_act}{f_idx}",
+            "values": [["SI" if item["activa"] else "NO"]]
+        })
+
+    if actualizaciones:
+        hoja_o.batch_update(actualizaciones, value_input_option="RAW")
 
 @st.cache_data(ttl=300, show_spinner=False)
 def obtener_resumen_individual_optimizado(nombres_tupla):
@@ -1086,6 +1131,8 @@ if "obra_editando_fila" not in st.session_state:
     st.session_state["obra_editando_fila"] = None
 if "mostrar_form_agregar_obra" not in st.session_state:
     st.session_state["mostrar_form_agregar_obra"] = False
+if "cambios_obras_pendientes" not in st.session_state:
+    st.session_state["cambios_obras_pendientes"] = False
 
 if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state:
     ciclo_ini_db, ciclo_fin_db = cargar_ciclo_global()
@@ -1324,7 +1371,7 @@ else:
                                 st.error(f"Error al registrar trabajador: {err_trab}")
 
             with pestana_obr:
-                c_tit_o, c_btn_add_o = st.columns([78, 22])
+                c_tit_o, c_btn_add_o = st.columns([70, 30])
                 with c_tit_o:
                     st.markdown("**Lista completa de obras**")
                 with c_btn_add_o:
@@ -1334,12 +1381,9 @@ else:
 
                 if st.session_state["mostrar_form_agregar_obra"]:
                     with st.form("form_agregar_obra_inline"):
-                        col_n1, col_n2 = st.columns([75, 25])
-                        with col_n1:
-                            txt_nueva_obra = st.text_input("Nombre de la nueva obra (Ej: Lote 15)", label_visibility="collapsed", placeholder="Nombre de la nueva obra (Ej: Lote 15)")
-                        with col_n2:
-                            chk_nueva_activa = st.checkbox("Activa", value=True)
-                        btn_ok_nueva = st.form_submit_button("💾 Guardar Obra", use_container_width=True)
+                        txt_nueva_obra = st.text_input("Nombre de la nueva obra (Ej: Lote 15)", placeholder="Ej: Lote 15")
+                        chk_nueva_activa = st.checkbox("Activa para todos", value=True)
+                        btn_ok_nueva = st.form_submit_button("➕ Añadir a la lista", use_container_width=True)
 
                         if btn_ok_nueva:
                             obra_limpia = txt_nueva_obra.strip()
@@ -1349,23 +1393,18 @@ else:
                             elif any(obra_limpia.upper() == o["nombre"].upper() for o in todas_actuales):
                                 st.error("❌ Esa obra ya existe.")
                             else:
-                                try:
-                                    libro_admin = conectar_libro()
-                                    hoja_o = libro_admin.worksheet("OBRAS")
-                                    siguiente_id = str(len(todas_actuales) + 1)
-                                    nueva_fila_idx = len(todas_actuales) + 2
-                                    estado_str = "SI" if chk_nueva_activa else "NO"
-                                    hoja_o.update(f"A{nueva_fila_idx}:C{nueva_fila_idx}", [[siguiente_id, obra_limpia, estado_str]], value_input_option="RAW")
-                                    st.session_state["detalle_obras_cache"] = todas_actuales + [{
-                                        "fila_idx": nueva_fila_idx,
-                                        "codigo": siguiente_id,
-                                        "nombre": obra_limpia,
-                                        "activa": chk_nueva_activa,
-                                    }]
-                                    st.session_state["mostrar_form_agregar_obra"] = False
-                                    st.rerun()
-                                except Exception as err_obr:
-                                    st.error(f"Error al agregar obra: {err_obr}")
+                                siguiente_id = str(len(todas_actuales) + 1)
+                                nueva_fila_idx = len(todas_actuales) + 2
+                                todas_actuales.append({
+                                    "fila_idx": nueva_fila_idx,
+                                    "codigo": siguiente_id,
+                                    "nombre": obra_limpia,
+                                    "activa": chk_nueva_activa,
+                                })
+                                st.session_state["detalle_obras_cache"] = todas_actuales
+                                st.session_state["cambios_obras_pendientes"] = True
+                                st.session_state["mostrar_form_agregar_obra"] = False
+                                st.rerun()
 
                 detalles_obras = obtener_detalle_obras()
                 for item_o in detalles_obras:
@@ -1373,7 +1412,8 @@ else:
                     nom_o = item_o["nombre"]
                     est_o = item_o["activa"]
 
-                    c_chk, c_nom, c_ren = st.columns([12, 74, 14])
+                    # En móvil usamos proporciones compactas para mantener check + nombre + lápiz en una fila
+                    c_chk, c_nom, c_ren = st.columns([15, 67, 18])
                     with c_chk:
                         nuevo_estado = st.checkbox(
                             "Activa",
@@ -1382,17 +1422,15 @@ else:
                             label_visibility="collapsed"
                         )
                         if nuevo_estado != est_o:
-                            try:
-                                guardar_fila_obra_sheets(f_idx, nom_o, nuevo_estado)
-                                st.rerun()
-                            except Exception as e_chk:
-                                st.error(f"Error al cambiar estado: {e_chk}")
+                            item_o["activa"] = nuevo_estado
+                            st.session_state["cambios_obras_pendientes"] = True
+                            st.rerun()
 
                     with c_nom:
                         icono_estado = "✔" if est_o else "✖"
                         color_txt = "#4ade80" if est_o else "#9ca3af"
                         st.markdown(
-                            f'<div style="padding:6px 4px; font-size:0.84rem; color:{color_txt}; font-weight:600;">'
+                            f'<div style="padding:6px 2px; font-size:0.84rem; color:{color_txt}; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">'
                             f'{icono_estado} {nom_o}'
                             f'</div>',
                             unsafe_allow_html=True
@@ -1405,22 +1443,29 @@ else:
 
                     if st.session_state["obra_editando_fila"] == f_idx:
                         with st.form(key=f"form_ren_obra_{f_idx}"):
-                            c_in_r, c_btn_r = st.columns([75, 25])
-                            with c_in_r:
-                                nombre_ren = st.text_input("Nuevo nombre", value=nom_o, label_visibility="collapsed")
-                            with c_btn_r:
-                                btn_save_r = st.form_submit_button("Guardar", use_container_width=True)
+                            nombre_ren = st.text_input("Nuevo nombre", value=nom_o)
+                            btn_save_r = st.form_submit_button("Aplicar nombre", use_container_width=True)
                             if btn_save_r:
                                 nombre_ren_limpio = nombre_ren.strip()
                                 if not nombre_ren_limpio:
                                     st.warning("⚠️ El nombre no puede estar vacío.")
                                 else:
-                                    try:
-                                        guardar_fila_obra_sheets(f_idx, nombre_ren_limpio, est_o)
-                                        st.session_state["obra_editando_fila"] = None
-                                        st.rerun()
-                                    except Exception as e_ren:
-                                        st.error(f"Error al renombrar: {e_ren}")
+                                    item_o["nombre"] = nombre_ren_limpio
+                                    st.session_state["cambios_obras_pendientes"] = True
+                                    st.session_state["obra_editando_fila"] = None
+                                    st.rerun()
+
+                if st.session_state.get("cambios_obras_pendientes", False):
+                    st.info("Hay cambios de obras listos para guardar en Google Sheets.")
+                if st.button("💾 Guardar Obras en Google Sheets", key="btn_guardar_obras_batch", use_container_width=True):
+                    with st.spinner("Guardando obras en Google Sheets..."):
+                        try:
+                            sincronizar_todas_las_obras_a_sheets(detalles_obras)
+                            st.session_state["cambios_obras_pendientes"] = False
+                            st.success("¡Lista de obras guardada correctamente!")
+                            st.rerun()
+                        except Exception as e_batch:
+                            st.error(f"Error al guardar en Sheets (espera unos segundos si hubo límite de cuota): {e_batch}")
 
         with st.expander("🎨 Herramientas de Mantenimiento"):
             st.caption(f"Sincroniza, colorea masivamente y coloca ceros en las filas de Hora Extra y Hora Recargo vacías ({MESES_ES[fin_mes.month]}).")
