@@ -651,13 +651,13 @@ def obtener_resumen_individual_optimizado(nombres_tupla):
     
     for nom in nombres_tupla:
         try:
-            ws = libro.worksheet(nom)
+            ws = obtener_hoja_trabajador_directa(libro, nom)
             filas = ws.get("A2:G35")
             mapa_datos[nom] = filas
         except gspread.exceptions.APIError:
             time_lib.sleep(1.2)
             try:
-                ws = libro.worksheet(nom)
+                ws = obtener_hoja_trabajador_directa(libro, nom)
                 mapa_datos[nom] = ws.get("A2:G35")
             except Exception:
                 mapa_datos[nom] = []
@@ -689,12 +689,13 @@ def extrae_minutos_texto(t):
     if ":" in t:
         p = t.split(":")
         try:
-            return int(float(p[0])) * 60 + int(float(p[1]))
-        except:
+            mins_str = p[1].split()[0]
+            return int(float(p[0])) * 60 + int(float(mins_str))
+        except Exception:
             return 0
     try:
         return int(round(float(t.replace(",", ".")) * 60))
-    except:
+    except Exception:
         return 0
 
 def fila_segun_dia(dia: int) -> int:
@@ -718,6 +719,7 @@ def validar_usuario(correo_ingresado, password_ingresada):
         libro = conectar_libro()
         hoja_t = libro.worksheet("TRABAJADORES")
         registros = hoja_t.get_all_values()[1:]
+        correo_limpio = (correo_ingresado or "").strip().lower()
         for fila in registros:
             if len(fila) < 3: continue
             nombre = fila[0].strip()
@@ -725,7 +727,7 @@ def validar_usuario(correo_ingresado, password_ingresada):
             password_db = fila[2].strip()
             rol_txt = fila[3].strip().lower() if len(fila) > 3 and fila[3].strip() else ""
             rol = "admin" if (rol_txt == "admin" or "manuel" in nombre.lower()) else "trabajador"
-            if correo_ingresado.lower() == correo_db.lower() and password_ingresada == password_db:
+            if correo_limpio == correo_db.lower() and password_ingresada == password_db:
                 return True, nombre, rol
         return False, None, None
     except Exception:
@@ -736,63 +738,62 @@ def generar_excel_mes(libro_actual, usuarios_dict, fechas_ciclo):
         return None
     output = BytesIO()
     dias_validos_ciclo = {f.day for f in fechas_ciclo}
-    with pd.ExcelWriter(output, engine='openpyxl') as writer:
-        resumen_data = []
-        for correo_u, datos_u in usuarios_dict.items():
-            nom = datos_u["nombre"]
-            try:
-                h_trab = obtener_hoja_trabajador_directa(libro_actual, nom)
-                vals = h_trab.get_all_values()[1:]
-                thn, thr = 0, 0
-                for idx, r in enumerate(vals):
-                    if any("TOTAL" in str(x).upper() for x in r):
-                        continue
-                    txt_d = str(r[1]).strip() if len(r) > 1 else ""
-                    n_dia = int(txt_d) if txt_d.isdigit() else None
-                    if n_dia not in dias_validos_ciclo:
-                        continue
-                    try: thn += extrae_minutos_texto(r[4] if len(r)>4 else "")
-                    except: pass
-                    try: thr += extrae_minutos_texto(r[5] if len(r)>5 else "")
-                    except: pass
-                
-                resumen_data.append({
-                    "Trabajador": nom,
-                    "Total Horas Extras": minutos_a_hora_str(thn),
-                    "Total Horas Recargo": minutos_a_hora_str(thr)
+    resumen_data = []
+    hojas_trabajadores = []
+
+    for correo_u, datos_u in usuarios_dict.items():
+        nom = datos_u["nombre"]
+        try:
+            h_trab = obtener_hoja_trabajador_directa(libro_actual, nom)
+            vals = h_trab.get_all_values()[1:]
+            thn, thr = 0, 0
+            registros = []
+            for idx, r in enumerate(vals):
+                if any("TOTAL" in str(x).upper() for x in r):
+                    continue
+                txt_d = str(r[1]).strip() if len(r) > 1 else ""
+                n_dia = int(txt_d) if txt_d.isdigit() else None
+                if n_dia not in dias_validos_ciclo:
+                    continue
+                try: thn += extrae_minutos_texto(r[4] if len(r) > 4 else "")
+                except Exception: pass
+                try: thr += extrae_minutos_texto(r[5] if len(r) > 5 else "")
+                except Exception: pass
+                registros.append({
+                    "DÍA": r[1] if len(r) > 1 else "",
+                    "ENTRADA": r[2] if len(r) > 2 else "",
+                    "SALIDA": r[3] if len(r) > 3 else "",
+                    "H.NORMAL": r[4] if len(r) > 4 else "",
+                    "H.RECARGO": r[5] if len(r) > 5 else "",
+                    "OBRA": r[6] if len(r) > 6 else ""
                 })
-            except Exception:
-                pass
-        
+
+            resumen_data.append({
+                "Trabajador": nom,
+                "Total Horas Extras": minutos_a_hora_str(thn),
+                "Total Horas Recargo": minutos_a_hora_str(thr)
+            })
+            hojas_trabajadores.append((nom, registros))
+        except Exception:
+            pass
+        time_lib.sleep(0.08)
+
+    with pd.ExcelWriter(output, engine='openpyxl') as writer:
         df_resumen = pd.DataFrame(resumen_data)
         df_resumen.to_excel(writer, sheet_name="RESUMEN GENERAL", index=False)
 
-        for correo_u, datos_u in usuarios_dict.items():
-            nom = datos_u["nombre"]
-            try:
-                h_trab = obtener_hoja_trabajador_directa(libro_actual, nom)
-                filas = h_trab.get_all_values()[1:]
-                registros = []
-                for idx, r in enumerate(filas):
-                    if any("TOTAL" in str(x).upper() for x in r):
-                        continue
-                    txt_d = str(r[1]).strip() if len(r) > 1 else ""
-                    n_dia = int(txt_d) if txt_d.isdigit() else None
-                    if n_dia not in dias_validos_ciclo:
-                        continue
-                    registros.append({
-                        "DÍA": r[1] if len(r)>1 else "",
-                        "ENTRADA": r[2] if len(r)>2 else "",
-                        "SALIDA": r[3] if len(r)>3 else "",
-                        "H.NORMAL": r[4] if len(r)>4 else "",
-                        "H.RECARGO": r[5] if len(r)>5 else "",
-                        "OBRA": r[6] if len(r)>6 else ""
-                    })
-                df_t = pd.DataFrame(registros)
-                nom_pestaña = nom[:28]
-                df_t.to_excel(writer, sheet_name=nom_pestaña, index=False)
-            except Exception:
-                pass
+        pestanas_usadas = {"RESUMEN GENERAL"}
+        for nom, registros in hojas_trabajadores:
+            nom_limpio = "".join(c for c in nom if c not in r'[]:*?/\\')[:28].strip() or "Trabajador"
+            nom_pestaña = nom_limpio
+            sufijo = 1
+            while nom_pestaña in pestanas_usadas:
+                suf_str = f"_{sufijo}"
+                nom_pestaña = f"{nom_limpio[:28 - len(suf_str)]}{suf_str}"
+                sufijo += 1
+            pestanas_usadas.add(nom_pestaña)
+            df_t = pd.DataFrame(registros)
+            df_t.to_excel(writer, sheet_name=nom_pestaña, index=False)
 
     output.seek(0)
     return output.getvalue()
@@ -800,6 +801,8 @@ def generar_excel_mes(libro_actual, usuarios_dict, fechas_ciclo):
 def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
     libro = conectar_libro()
     delta = (f_fin - f_inicio).days + 1
+    if delta <= 0:
+        raise ValueError("La fecha de término debe ser igual o posterior a la fecha de inicio.")
     nuevas_filas = []
     for i in range(delta):
         f = f_inicio + timedelta(days=i)
@@ -807,14 +810,25 @@ def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
         num_d = str(f.day)
         nuevas_filas.append([nom_d, num_d, "", "", "", "", ""])
 
+    errores = []
     for correo_u, datos_u in usuarios_dict.items():
         nom = datos_u["nombre"]
         try:
             h = obtener_hoja_trabajador_directa(libro, nom)
             h.batch_clear(["A2:G40"])
             h.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
-        except Exception:
-            pass
+        except gspread.exceptions.APIError:
+            time_lib.sleep(1.5)
+            try:
+                h = obtener_hoja_trabajador_directa(libro, nom)
+                h.batch_clear(["A2:G40"])
+                h.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
+            except Exception as e:
+                errores.append(f"{nom}: {e}")
+        except Exception as e:
+            errores.append(f"{nom}: {e}")
+        time_lib.sleep(0.25)
+    return errores
 
 def generar_pdf_horas(nombre_t, reg_tabla, tot_hn_str, tot_hr_str, periodo_str):
     if not REPORTLAB_DISPONIBLE: return None
@@ -887,7 +901,13 @@ if "ciclo_fin" not in st.session_state:
 
 token_url = query_params.get("session")
 
-if not token_url and not st.session_state.autenticado:
+if st.session_state.pop("cerrando_sesion", False):
+    st.components.v1.html("""
+        <script>
+            localStorage.removeItem("control_horas_session");
+        </script>
+    """, height=0)
+elif not token_url and not st.session_state.autenticado:
     st.components.v1.html("""
         <script>
             const savedToken = localStorage.getItem("control_horas_session");
@@ -943,21 +963,15 @@ if not st.session_state.autenticado:
         submit_button = st.form_submit_button("Iniciar Sesión", use_container_width=True)
         
         if submit_button:
-            valido, nombre, rol = validar_usuario(correo_input, password_input)
+            correo_norm = correo_input.strip().lower()
+            valido, nombre, rol = validar_usuario(correo_norm, password_input)
             if valido:
                 st.session_state.autenticado = True
                 st.session_state.nombre_usuario = nombre
-                st.session_state.user_email = correo_input.lower()
+                st.session_state.user_email = correo_norm
                 st.session_state.rol_usuario = rol
-                token_firmado = firmar_correo(correo_input.lower())
+                token_firmado = firmar_correo(correo_norm)
                 st.query_params["session"] = token_firmado
-                
-                st.components.v1.html(f"""
-                    <script>
-                        localStorage.setItem("control_horas_session", "{token_firmado}");
-                        window.location.reload();
-                    </script>
-                """, height=0)
                 st.rerun()
             else:
                 st.error("Correo o contraseña incorrectos. Verifica tus datos.")
@@ -979,7 +993,13 @@ else:
 
     # RUTA 1: CAMBIO DE CONTRASEÑA
     if st.session_state.get("cambiando_password", False):
-        st.subheader("🔑 Cambiar Contraseña")
+        c_pass1, c_pass2 = st.columns([75, 25])
+        with c_pass1:
+            st.subheader("🔑 Cambiar Contraseña")
+        with c_pass2:
+            if st.button("⬅️ Volver", use_container_width=True, key="btn_volver_pass"):
+                st.session_state.cambiando_password = False
+                st.rerun()
         with st.form("form_cambiar_pass"):
             pass_actual = st.text_input("Contraseña Actual", type="password")
             pass_nueva = st.text_input("Nueva Contraseña", type="password")
@@ -1002,7 +1022,7 @@ else:
                             correo_en_tabla = hoja_t.cell(fila_idx, 2).value
                             pass_en_tabla = hoja_t.cell(fila_idx, 3).value
                             if correo_en_tabla and correo_en_tabla.strip().lower() == correo_google.lower():
-                                if pass_en_tabla.strip() == pass_actual.strip():
+                                if (pass_en_tabla or "").strip() == pass_actual.strip():
                                     hoja_t.update_cell(fila_idx, 3, pass_nueva.strip())
                                     encontrado = True
                                     break
@@ -1263,7 +1283,9 @@ else:
                 nuevo_fin = st.date_input("Término de Ciclo", value=st.session_state["ciclo_fin"])
 
             if (nuevo_inicio != st.session_state["ciclo_inicio"]) or (nuevo_fin != st.session_state["ciclo_fin"]):
-                if st.button("💾 Guardar Nuevo Rango de Fechas", use_container_width=True):
+                if nuevo_fin < nuevo_inicio:
+                    st.warning("⚠️ La fecha de término debe ser igual o posterior a la fecha de inicio.")
+                elif st.button("💾 Guardar Nuevo Rango de Fechas", use_container_width=True):
                     st.session_state["ciclo_inicio"] = nuevo_inicio
                     st.session_state["ciclo_fin"] = nuevo_fin
                     obtener_resumen_individual_optimizado.clear()
@@ -1273,11 +1295,9 @@ else:
             col_b_ciclo1, col_b_ciclo2 = st.columns(2)
             with col_b_ciclo1:
                 if OPENPYXL_DISPONIBLE:
-                    libro_adm = conectar_libro()
-                    datos_excel = generar_excel_mes(libro_adm, usuarios_autorizados, fechas_periodo)
                     st.download_button(
                         label="📊 Descargar Excel Consolidado",
-                        data=datos_excel,
+                        data=lambda: generar_excel_mes(conectar_libro(), usuarios_autorizados, fechas_periodo),
                         file_name=f"Consolidado_Horas_{inicio_mes.strftime('%Y%m%d')}_{fin_mes.strftime('%Y%m%d')}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         use_container_width=True
@@ -1287,11 +1307,19 @@ else:
 
             with col_b_ciclo2:
                 if st.button("🔄 Reiniciar Hojas para Nuevo Ciclo", use_container_width=True):
-                    with st.spinner("Reorganizando hojas de todo el personal en Google Sheets..."):
-                        reiniciar_hojas_nuevo_ciclo(nuevo_inicio, nuevo_fin, usuarios_autorizados)
-                        if "filas_planilla" in st.session_state: del st.session_state["filas_planilla"]
-                        obtener_resumen_individual_optimizado.clear()
-                        st.rerun()
+                    if nuevo_fin < nuevo_inicio:
+                        st.warning("⚠️ La fecha de término debe ser igual o posterior a la fecha de inicio.")
+                    else:
+                        with st.spinner("Reorganizando hojas de todo el personal en Google Sheets..."):
+                            errores_reinicio = reiniciar_hojas_nuevo_ciclo(nuevo_inicio, nuevo_fin, usuarios_autorizados)
+                            st.session_state["ciclo_inicio"] = nuevo_inicio
+                            st.session_state["ciclo_fin"] = nuevo_fin
+                            if "filas_planilla" in st.session_state: del st.session_state["filas_planilla"]
+                            obtener_resumen_individual_optimizado.clear()
+                            if errores_reinicio:
+                                st.error("Errores en algunas hojas: " + " | ".join(errores_reinicio))
+                            else:
+                                st.rerun()
 
         with st.expander("👥 Resumen General del Personal"):
             txt_toggle_opc = "🙈 Ocultar Horas" if st.session_state["mostrar_horas_admin"] else "👁️ Ver Horas"
@@ -1334,8 +1362,10 @@ else:
                         num_dia = fechas_periodo[idx_r].day
 
                     if num_dia is not None:
-                        celdas_registro = [str(c).strip() for c in r[2:7] if str(c).strip() and str(c).strip() not in ["None", "0:00:00"]]
-                        if len(celdas_registro) > 0:
+                        ent_adm = str(r[2]).strip() if len(r) > 2 and str(r[2]).strip() not in ["None"] else ""
+                        sal_adm = str(r[3]).strip() if len(r) > 3 and str(r[3]).strip() not in ["None"] else ""
+                        obr_adm = str(r[6]).strip() if len(r) > 6 and str(r[6]).strip() not in ["None"] else ""
+                        if ent_adm or sal_adm or obr_adm:
                             clave = "31_0" if (num_dia == 31 and idx_r == 0) else str(num_dia)
                             dias_con_registro_set.add(clave)
 
@@ -1441,13 +1471,9 @@ else:
                     st.rerun()
 
                 if st.button("🚪 Cerrar Sesión", use_container_width=True):
-                    st.components.v1.html("""
-                        <script>
-                            localStorage.removeItem("control_horas_session");
-                        </script>
-                    """, height=0)
                     st.query_params.clear()
                     st.session_state.clear()
+                    st.session_state["cerrando_sesion"] = True
                     st.rerun()
 
         st.markdown("---")
@@ -1485,19 +1511,21 @@ else:
 
             clave_dia = "31_0" if (num_dia == 31 and idx == 0) else str(num_dia)
 
+            if idx < len(fechas_periodo) and fechas_periodo[idx].day == num_dia:
+                f_fila = fechas_periodo[idx]
+            else:
+                f_fila = next((f for f in fechas_periodo if f.day == num_dia), None)
+
             dict_por_dia[clave_dia] = {
                 "num_dia": num_dia,
+                "fila_sheet": 2 + idx,
+                "fecha_fila": f_fila,
                 "entrada": entrada, "salida": salida,
                 "hn": hn_val, "hr": hr_val, "obra": obra_val
             }
 
             total_hn += extrae_minutos_texto(hn_val)
             total_hr += extrae_minutos_texto(hr_val)
-
-            try:
-                f_fila = date(2026, 8, 31) if (num_dia == 31 and idx == 0) else date(fin_mes.year, fin_mes.month, num_dia)
-            except Exception:
-                f_fila = None
 
             es_domingo_o_feriado = False
             if f_fila:
@@ -1512,12 +1540,16 @@ else:
             if entrada or salida or obra_val:
                 registros_tabla.append({
                     "CLAVE": clave_dia,
+                    "FILA_SHEET": 2 + idx,
+                    "FECHA": f_fila,
                     "DÍA": num_dia, "ENTRADA": entrada, "SALIDA": salida,
                     "HORA EXTRA": hn_val, "HORA RECARGO": hr_val, "OBRA": obra_val
                 })
             elif (es_domingo_o_feriado and f_fila and f_fila < hoy) or es_sabado_pasado_sin_trabajar:
                 registros_tabla.append({
                     "CLAVE": clave_dia,
+                    "FILA_SHEET": 2 + idx,
+                    "FECHA": f_fila,
                     "DÍA": num_dia, "ENTRADA": "", "SALIDA": "",
                     "HORA EXTRA": "", "HORA RECARGO": "", "OBRA": ""
                 })
@@ -1675,11 +1707,11 @@ else:
                 for r in registros_tabla:
                     d = r["DÍA"] 
                     clave_r = r["CLAVE"]
-                    try:
-                        fecha_fila = date(2026, 8, 31) if clave_r == "31_0" else date(fin_mes.year, fin_mes.month, d)
+                    fecha_fila = r.get("FECHA")
+                    if fecha_fila is not None:
                         w_day = fecha_fila.weekday()
                         iso_f = fecha_fila.strftime("%Y-%m-%d")
-                    except:
+                    else:
                         w_day = 0
                         iso_f = ""
                     
@@ -1728,7 +1760,8 @@ else:
                         val_e = str_a_time(datos_d.get("entrada", ""))
                         val_s = str_a_time(datos_d.get("salida", ""))
                         val_o = datos_d.get("obra", "")
-                        idx_o = lista_obras.index(val_o) if val_o and val_o in lista_obras else 0
+                        obras_upper = [o.strip().upper() for o in lista_obras]
+                        idx_o = obras_upper.index(val_o.strip().upper()) if val_o and val_o.strip().upper() in obras_upper else 0
 
                         with st.form(key=f"form_inline_dia_{clave_r}"):
                             c1e, c2e = st.columns(2)
@@ -1753,39 +1786,45 @@ else:
                                 elif not es_especial_edit and (edit_ent is None or edit_sal is None):
                                     st.warning("⚠️ Debes completar Entrada y Salida.")
                                 else:
-                                    fila_n = fila_segun_dia(d)
-                                    if es_especial_edit:
-                                        hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["-", "-"]], value_input_option="RAW")
-                                        hoja_usuario.update(f"G{fila_n}", [[edit_ob]], value_input_option="RAW")
-                                    else:
-                                        ent_str = edit_ent.strftime("%H:%M")
-                                        sal_str = edit_sal.strftime("%H:%M")
-                                        hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
-                                        hoja_usuario.update(f"G{fila_n}", [[edit_ob]], value_input_option="USER_ENTERED")
+                                    try:
+                                        fila_n = datos_d.get("fila_sheet", fila_segun_dia(d))
+                                        if es_especial_edit:
+                                            hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["-", "-"]], value_input_option="RAW")
+                                            hoja_usuario.update(f"G{fila_n}", [[edit_ob]], value_input_option="RAW")
+                                        else:
+                                            ent_str = edit_ent.strftime("%H:%M")
+                                            sal_str = edit_sal.strftime("%H:%M")
+                                            hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
+                                            hoja_usuario.update(f"G{fila_n}", [[edit_ob]], value_input_option="USER_ENTERED")
 
-                                    # PINTAR QUIRÚRGICAMENTE ESTE DÍA (EDICIÓN)
-                                    pintar_celda_especifica_septiembre(nombre_trabajador, d, edit_ob)
+                                        # PINTAR QUIRÚRGICAMENTE ESTE DÍA (EDICIÓN)
+                                        pintar_celda_especifica_septiembre(nombre_trabajador, d, edit_ob)
+
+                                        if "filas_planilla" in st.session_state:
+                                            del st.session_state["filas_planilla"]
+                                        obtener_resumen_individual_optimizado.clear()
+                                        st.session_state["dia_en_edicion"] = None
+                                        st.rerun()
+                                    except Exception as err:
+                                        st.error(f"Error al guardar cambios: {err}")
+
+                            if btn_borrar_edit:
+                                try:
+                                    fila_n = datos_d.get("fila_sheet", fila_segun_dia(d))
+                                    hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["", ""]], value_input_option="USER_ENTERED")
+                                    hoja_usuario.update(f"G{fila_n}", [[""]], value_input_option="USER_ENTERED")
+
+                                    # PINTAR QUIRÚRGICAMENTE ESTE DÍA EN BLANCO (LIMPIEZA)
+                                    pintar_celda_especifica_septiembre(nombre_trabajador, d, "")
 
                                     if "filas_planilla" in st.session_state:
                                         del st.session_state["filas_planilla"]
                                     obtener_resumen_individual_optimizado.clear()
                                     st.session_state["dia_en_edicion"] = None
+                                    st.session_state["vista_actual"] = "REGISTRO"
                                     st.rerun()
-
-                            if btn_borrar_edit:
-                                fila_n = fila_segun_dia(d)
-                                hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["", ""]], value_input_option="USER_ENTERED")
-                                hoja_usuario.update(f"G{fila_n}", [[""]], value_input_option="USER_ENTERED")
-
-                                # PINTAR QUIRÚRGICAMENTE ESTE DÍA EN BLANCO (LIMPIEZA)
-                                pintar_celda_especifica_septiembre(nombre_trabajador, d, "")
-
-                                if "filas_planilla" in st.session_state:
-                                    del st.session_state["filas_planilla"]
-                                obtener_resumen_individual_optimizado.clear()
-                                st.session_state["dia_en_edicion"] = None
-                                st.session_state["vista_actual"] = "REGISTRO"
-                                st.rerun()
+                                except Exception as err:
+                                    st.error(f"Error al limpiar registro: {err}")
 
             else:
                 st.info("Aún no tienes jornadas registradas en este mes.")
