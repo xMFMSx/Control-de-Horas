@@ -34,7 +34,7 @@ st.set_page_config(
 )
 
 # ==========================================================
-# PALETA DE COLORES VIVOS Y PINTADO QUIRÚRGICO (SOLO LA CELDA MODIFICADA)
+# PALETA DE COLORES VIVOS Y PINTADO QUIRÚRGICO EN HOJA MENSUAL
 # ==========================================================
 COLORES_OBRAS_APP = {
     "L1": {"red": 0.60, "green": 0.85, "blue": 0.60},
@@ -68,6 +68,8 @@ COLORES_OBRAS_APP = {
     "EDIFICIO LOS LEONES 2": {"red": 0.75, "green": 0.55, "blue": 0.40},
     "Y": {"red": 0.55, "green": 0.40, "blue": 0.85},
     "YUNGAY": {"red": 0.55, "green": 0.40, "blue": 0.85},
+    "11 OT": {"red": 0.60, "green": 0.60, "blue": 0.60},
+    "11 ORIENTE": {"red": 0.60, "green": 0.60, "blue": 0.60},
     "PERMISO": {"red": 0.80, "green": 0.80, "blue": 0.80},
     "P": {"red": 0.80, "green": 0.80, "blue": 0.80},
     "VACACIONES": {"red": 1.00, "green": 0.95, "blue": 0.40},
@@ -75,59 +77,93 @@ COLORES_OBRAS_APP = {
     "LICENCIA": {"red": 0.95, "green": 0.50, "blue": 0.50},
 }
 
-FERIADOS = ["2026-09-18", "2026-09-19", "2026-09-20"]
+DICCIONARIO_SIGLAS = {
+    "MONTESSORI": "M",
+    "SAN CARLOS": "SC",
+    "CURANIPE": "C",
+    "VICHUQUEN": "VI",
+    "OSORNO": "O",
+    "OFICINA CENTRAL": "OC",
+    "EDIFICIO LOS LEONES 1": "EL1",
+    "EDIFICIO LOS LEONES 2": "EL2",
+    "YUNGAY": "Y",
+    "MAULE NORTE": "MN",
+    "11 ORIENTE": "11 Ot",
+    "LOTE 1": "L1", "LOTE 2": "L2", "LOTE 3": "L3", "LOTE 4": "L4",
+    "LOTE 5": "L5", "LOTE 6": "L6", "LOTE 7": "L7", "L8": "L8", "LOTE 8": "L8",
+    "LOTE 9": "L9", "LOTE 10": "L10", "LOTE 11": "L11",
+    "PERMISO": "P",
+    "VACACIONES": "V",
+    "LICENCIA": "LICENCIA",
+    "NO TRABAJA": "NO TRABAJA"
+}
 
-def pintar_celda_especifica_septiembre(nombre_trabajador, num_dia, obra_asignada):
+MESES_ES = {
+    1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL",
+    5: "MAYO", 6: "JUNIO", 7: "JULIO", 8: "AGOSTO",
+    9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
+}
+
+FERIADOS = [
+    "2026-12-08",
+    "2026-12-25",
+    "2027-01-01"
+]
+
+OBRAS_ESPECIALES = ["PERMISO", "NO TRABAJA", "VACACIONES", "LICENCIA"]
+
+def obtener_sigla_obra(nombre_obra):
+    if not nombre_obra:
+        return ""
+    limpio = str(nombre_obra).strip().upper()
+    return DICCIONARIO_SIGLAS.get(limpio, str(nombre_obra).strip())
+
+def obtener_hoja_resumen_mensual(libro, mes_num=12):
+    nombre_mes = MESES_ES.get(mes_num, "DICIEMBRE")
+    for candidato in [nombre_mes, "DICIEMBRE", "NOVIEMBRE", "OCTUBRE"]:
+        try:
+            return libro.worksheet(candidato)
+        except Exception:
+            continue
+    return None
+
+def actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_asignada, mes_num=12):
     try:
         libro = conectar_libro()
-        hoja_sep = libro.worksheet("SEPTIEMBRE")
-        valores_sep = hoja_sep.get_all_values()
-        
-        if not valores_sep:
+        hoja_mes = obtener_hoja_resumen_mensual(libro, mes_num)
+        if not hoja_mes:
+            return
+        valores_mes = hoja_mes.get_all_values()
+        if not valores_mes:
             return
             
         row_target = -1
-        for idx, fila in enumerate(valores_sep):
+        for idx, fila in enumerate(valores_mes):
             if len(fila) > 0 and str(fila[0]).strip().upper() == str(nombre_trabajador).strip().upper():
                 row_target = idx + 1
                 break
-        
         if row_target == -1:
             return
 
-        cabecera_dias = valores_sep[0]
+        cabecera_dias = valores_mes[0]
         col_target_1idx = -1
         for col_idx, val_cab in enumerate(cabecera_dias):
             if str(val_cab).strip() == str(num_dia).strip():
                 col_target_1idx = col_idx + 1
                 break
-                
         if col_target_1idx == -1:
             return
 
-        obra_limpia = str(obra_asignada).strip().upper()
-        color_rgb = None
-
-        if obra_limpia:
-            color_rgb = COLORES_OBRAS_APP.get(obra_limpia)
-            if not color_rgb:
-                try:
-                    hoja_obras = libro.worksheet("OBRAS")
-                    filas_obras = hoja_obras.get_all_values()[1:]
-                    for f_obra in filas_obras:
-                        if len(f_obra) >= 2:
-                            sigla_o = f_obra[0].strip().upper()
-                            nombre_o = f_obra[1].strip().upper()
-                            if obra_limpia == sigla_o or obra_limpia == nombre_o:
-                                color_rgb = COLORES_OBRAS_APP.get(sigla_o, COLORES_OBRAS_APP.get(nombre_o))
-                                break
-                except Exception:
-                    pass
-
-        if not color_rgb:
+        sigla_corta = obtener_sigla_obra(obra_asignada) if obra_asignada else ""
+        color_rgb = COLORES_OBRAS_APP.get(sigla_corta.upper())
+        if not color_rgb and obra_asignada:
+            color_rgb = COLORES_OBRAS_APP.get(str(obra_asignada).strip().upper())
+        if not color_rgb or not obra_asignada:
             color_rgb = {"red": 1.0, "green": 1.0, "blue": 1.0}
 
-        numeric_sheet_id = int(hoja_sep._properties.get("sheetId", 0))
+        numeric_sheet_id = int(hoja_mes._properties.get("sheetId", 0))
+        letra_col = gspread.utils.rowcol_to_a1(row_target, col_target_1idx)
+        hoja_mes.update(letra_col, [[sigla_corta]], value_input_option="USER_ENTERED")
 
         libro.batch_update({
             "requests": [{
@@ -149,7 +185,7 @@ def pintar_celda_especifica_septiembre(nombre_trabajador, num_dia, obra_asignada
             }]
         })
     except Exception as e:
-        print(f"Error pintando celda: {e}")
+        print(f"Error actualizando celda en hoja mensual: {e}")
 
 # ==========================================================
 # FONDO DE PANTALLA PERSONALIZADO (BASE64)
@@ -429,7 +465,7 @@ div[data-testid="stPills"] button[aria-selected="true"] {
 .es-datos-6 { 
     color: var(--texto-principal); 
     font-size: 0.78rem !important; 
-    padding: 6px 8px !important;
+    padding: 6px 8px !important; 
     margin-bottom: -1px !important;
 }
 
@@ -505,6 +541,18 @@ div[data-testid="stHorizontalBlock"]:has(.contenedor-tabla-6) > div:last-child b
     transform: translateY(6px) !important;
 }
 
+/* Fila compacta de lista de obras en Admin */
+.fila-obra-item {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    background-color: var(--bg-contenedor);
+    border: 1px solid var(--borde);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+}
+
 div[data-testid="stDownloadButton"] > button {
     width: 100% !important;
     background-color: var(--bg-contenedor) !important;
@@ -564,7 +612,7 @@ def verificar_token(token: str):
         return None
     return None
 
-@st.cache_resource(ttl=300)
+@st.cache_resource(ttl=600)
 def conectar_libro():
     scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
     for intento in range(4):
@@ -580,6 +628,81 @@ def conectar_libro():
             if intento == 3:
                 raise e
             time_lib.sleep(1.5)
+
+def obtener_hoja_cacheada(titulo_hoja: str):
+    """Obtiene y guarda en session_state la referencia a una worksheet para evitar lecturas repetidas."""
+    clave = f"ws_obj_{titulo_hoja.strip().upper()}"
+    if clave in st.session_state:
+        return st.session_state[clave]
+    libro = conectar_libro()
+    try:
+        ws = libro.worksheet(titulo_hoja.strip())
+    except Exception:
+        ws = None
+        for candidato in libro.worksheets():
+            if candidato.title.strip().upper() == titulo_hoja.strip().upper():
+                ws = candidato
+                break
+        if ws is None:
+            raise gspread.exceptions.WorksheetNotFound(titulo_hoja)
+    st.session_state[clave] = ws
+    return ws
+
+# ==========================================================
+# PERSISTENCIA GLOBAL DEL CICLO EN GOOGLE SHEETS
+# ==========================================================
+@st.cache_data(ttl=600, show_spinner=False)
+def cargar_ciclo_global():
+    default_ini = date(2026, 12, 1)
+    default_fin = date(2026, 12, 31)
+    try:
+        libro = conectar_libro()
+        try:
+            hoja_cfg = libro.worksheet("CONFIGURACION")
+        except gspread.exceptions.WorksheetNotFound:
+            hoja_cfg = libro.add_worksheet(title="CONFIGURACION", rows=10, cols=4)
+            hoja_cfg.update("A1:B3", [
+                ["CLAVE", "VALOR"],
+                ["CICLO_INICIO", default_ini.strftime("%Y-%m-%d")],
+                ["CICLO_FIN", default_fin.strftime("%Y-%m-%d")]
+            ], value_input_option="RAW")
+            return default_ini, default_fin
+
+        registros = hoja_cfg.get_all_values()
+        ini_val, fin_val = None, None
+        for fila in registros:
+            if len(fila) >= 2:
+                clave = str(fila[0]).strip().upper()
+                valor = str(fila[1]).strip()
+                if clave == "CICLO_INICIO":
+                    try:
+                        ini_val = datetime.strptime(valor, "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+                elif clave == "CICLO_FIN":
+                    try:
+                        fin_val = datetime.strptime(valor, "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+        if ini_val and fin_val:
+            return ini_val, fin_val
+    except Exception:
+        pass
+    return default_ini, default_fin
+
+def guardar_ciclo_global(f_inicio: date, f_fin: date):
+    libro = conectar_libro()
+    try:
+        hoja_cfg = libro.worksheet("CONFIGURACION")
+    except gspread.exceptions.WorksheetNotFound:
+        hoja_cfg = libro.add_worksheet(title="CONFIGURACION", rows=10, cols=4)
+
+    hoja_cfg.update("A1:B3", [
+        ["CLAVE", "VALOR"],
+        ["CICLO_INICIO", f_inicio.strftime("%Y-%m-%d")],
+        ["CICLO_FIN", f_fin.strftime("%Y-%m-%d")]
+    ], value_input_option="RAW")
+    cargar_ciclo_global.clear()
 
 def obtener_hoja_trabajador_directa(libro, nombre_trabajador):
     nom = nombre_trabajador.strip()
@@ -623,26 +746,100 @@ def cargar_trabajadores():
     except Exception:
         return {}
 
-@st.cache_data(ttl=600)
-def cargar_obras():
+# ==========================================================
+# GESTIÓN DE OBRAS: LISTA COMPLETA + GUARDADO BATCH SIN [429]
+# ==========================================================
+def _leer_obras_desde_sheets():
+    default_obras = [
+        {"fila_idx": 2, "codigo": "1", "nombre": "Lote 1", "activa": True},
+        {"fila_idx": 3, "codigo": "2", "nombre": "Lote 4", "activa": True},
+        {"fila_idx": 4, "codigo": "3", "nombre": "Lote 11", "activa": True},
+        {"fila_idx": 5, "codigo": "4", "nombre": "Montessori", "activa": True},
+    ]
     try:
-        libro = conectar_libro()
-        hoja_o = libro.worksheet("OBRAS")
-        filas = hoja_o.get_all_values()[1:]
-        obras_brutas = [r[1].strip() for r in filas if len(r) > 1 and r[1].strip()]
-        obras_unicas = []
+        hoja_o = obtener_hoja_cacheada("OBRAS")
+        todas = hoja_o.get_all_values()
+        if len(todas) <= 1:
+            return default_obras
+
+        encabezado = [str(c).strip().upper() for c in todas[0]]
+        col_activa_idx = encabezado.index("ACTIVA") if "ACTIVA" in encabezado else 2
+
+        resultado = []
         vistas = set()
-        for o in obras_brutas:
-            if o.upper() not in vistas:
-                vistas.add(o.upper())
-                obras_unicas.append(o)
-        lista_final = obras_unicas if obras_unicas else ["LOTE 1", "LOTE 4", "LOTE 11", "MONTESSORI"]
-        for opc in ["PERMISO", "NO TRABAJA", "VACACIONES", "LICENCIA"]:
-            if not any(o.upper() == opc for o in lista_final):
-                lista_final.append(opc)
-        return lista_final
+        for idx, r in enumerate(todas[1:], start=2):
+            codigo_txt = str(r[0]).strip() if len(r) > 0 else str(idx - 1)
+            nombre_obra = ""
+            if len(r) > 1 and str(r[1]).strip():
+                nombre_obra = str(r[1]).strip()
+            elif codigo_txt and codigo_txt.upper() not in vistas:
+                nombre_obra = codigo_txt
+
+            if not nombre_obra or nombre_obra.upper() in vistas:
+                continue
+
+            vistas.add(nombre_obra.upper())
+            estado_raw = str(r[col_activa_idx]).strip().upper() if len(r) > col_activa_idx else ""
+            activa = estado_raw not in ["NO", "FALSE", "0", "INACTIVA", "OFF"]
+
+            resultado.append({
+                "fila_idx": idx,
+                "codigo": codigo_txt,
+                "nombre": nombre_obra,
+                "activa": activa,
+            })
+
+        return resultado if resultado else default_obras
     except Exception:
-        return ["LOTE 1", "LOTE 4", "LOTE 11", "MONTESSORI", "PERMISO", "NO TRABAJA", "VACACIONES", "LICENCIA"]
+        return default_obras
+
+def obtener_detalle_obras(forzar_recarga=False):
+    if forzar_recarga or "detalle_obras_cache" not in st.session_state:
+        st.session_state["detalle_obras_cache"] = _leer_obras_desde_sheets()
+    return st.session_state["detalle_obras_cache"]
+
+def cargar_obras(solo_activas=True):
+    detalles = obtener_detalle_obras()
+    obras_base = [
+        d["nombre"] for d in detalles
+        if (not solo_activas) or d["activa"]
+    ]
+    if not obras_base and not solo_activas:
+        obras_base = ["Lote 1", "Lote 4", "Lote 11", "Montessori"]
+
+    lista_final = list(obras_base)
+    for opc in OBRAS_ESPECIALES:
+        if not any(o.upper() == opc for o in lista_final):
+            lista_final.append(opc)
+    return lista_final
+
+def sincronizar_todas_las_obras_a_sheets(lista_obras_detalle):
+    """Escribe todas las obras (nombres y estado SI/NO) en una sola operación batch."""
+    hoja_o = obtener_hoja_cacheada("OBRAS")
+    encabezado = [str(c).strip().upper() for c in hoja_o.row_values(1)]
+    col_activa_1idx = (encabezado.index("ACTIVA") + 1) if "ACTIVA" in encabezado else 3
+
+    if not encabezado:
+        hoja_o.update("A1:C1", [["ID", "OBRA", "ACTIVA"]], value_input_option="RAW")
+        col_activa_1idx = 3
+    elif "ACTIVA" not in encabezado:
+        hoja_o.update_cell(1, col_activa_1idx, "ACTIVA")
+
+    letra_col_act = gspread.utils.rowcol_to_a1(1, col_activa_1idx)[0]
+    actualizaciones = []
+    for item in lista_obras_detalle:
+        f_idx = item["fila_idx"]
+        actualizaciones.append({
+            "range": f"B{f_idx}:B{f_idx}",
+            "values": [[item["nombre"].strip()]]
+        })
+        actualizaciones.append({
+            "range": f"{letra_col_act}{f_idx}:{letra_col_act}{f_idx}",
+            "values": [["SI" if item["activa"] else "NO"]]
+        })
+
+    if actualizaciones:
+        hoja_o.batch_update(actualizaciones, value_input_option="RAW")
 
 @st.cache_data(ttl=300, show_spinner=False)
 def obtener_resumen_individual_optimizado(nombres_tupla):
@@ -699,7 +896,7 @@ def extrae_minutos_texto(t):
         return 0
 
 def fila_segun_dia(dia: int) -> int:
-    return 2 if dia == 31 else (2 + dia)
+    return 1 + dia
 
 def str_a_time(texto: str):
     if not texto or texto in ["-", "None", ""]:
@@ -804,6 +1001,7 @@ def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
     if delta <= 0:
         raise ValueError("La fecha de término debe ser igual o posterior a la fecha de inicio.")
     nuevas_filas = []
+
     for i in range(delta):
         f = f_inicio + timedelta(days=i)
         nom_d = DIAS_MAP[f.weekday()]
@@ -811,23 +1009,73 @@ def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
         nuevas_filas.append([nom_d, num_d, "", "", "", "", ""])
 
     errores = []
+    errores = []
     for correo_u, datos_u in usuarios_dict.items():
         nom = datos_u["nombre"]
-        try:
-            h = obtener_hoja_trabajador_directa(libro, nom)
-            h.batch_clear(["A2:G40"])
-            h.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
-        except gspread.exceptions.APIError:
-            time_lib.sleep(1.5)
+        for intento in range(2):
             try:
                 h = obtener_hoja_trabajador_directa(libro, nom)
+                numeric_sheet_id = int(h._properties.get("sheetId", 0))
                 h.batch_clear(["A2:G40"])
                 h.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
+
+                reqs_hoja = [{
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": numeric_sheet_id,
+                            "startRowIndex": 1,
+                            "endRowIndex": 40,
+                            "startColumnIndex": 0,
+                            "endColumnIndex": 7
+                        },
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}
+                            }
+                        },
+                        "fields": "userEnteredFormat.backgroundColor"
+                    }
+                }]
+
+                for i in range(delta):
+                    f = f_inicio + timedelta(days=i)
+                    f_iso = f.strftime("%Y-%m-%d")
+                    color_rgb = None
+                    if f.weekday() == 6 or f_iso in FERIADOS:
+                        color_rgb = {"red": 0.88, "green": 0.80, "blue": 0.98}
+                    elif f.weekday() == 5:
+                        color_rgb = {"red": 0.82, "green": 0.90, "blue": 0.98}
+
+                    if color_rgb:
+                        reqs_hoja.append({
+                            "repeatCell": {
+                                "range": {
+                                    "sheetId": numeric_sheet_id,
+                                    "startRowIndex": 1 + i,
+                                    "endRowIndex": 2 + i,
+                                    "startColumnIndex": 0,
+                                    "endColumnIndex": 7
+                                },
+                                "cell": {
+                                    "userEnteredFormat": {
+                                        "backgroundColor": color_rgb
+                                    }
+                                },
+                                "fields": "userEnteredFormat.backgroundColor"
+                            }
+                        })
+
+                libro.batch_update({"requests": reqs_hoja})
+                time_lib.sleep(0.6)
+                break
+            except gspread.exceptions.APIError as e:
+                if intento == 0:
+                    time_lib.sleep(1.5)
+                else:
+                    errores.append(f"{nom}: {e}")
             except Exception as e:
                 errores.append(f"{nom}: {e}")
-        except Exception as e:
-            errores.append(f"{nom}: {e}")
-        time_lib.sleep(0.25)
+                break
     return errores
 
 def generar_pdf_horas(nombre_t, reg_tabla, tot_hn_str, tot_hr_str, periodo_str):
@@ -893,11 +1141,17 @@ if "mostrar_horas_admin" not in st.session_state:
     st.session_state["mostrar_horas_admin"] = False
 if "ver_pdf_embebido" not in st.session_state:
     st.session_state["ver_pdf_embebido"] = False
+if "obra_editando_fila" not in st.session_state:
+    st.session_state["obra_editando_fila"] = None
+if "mostrar_form_agregar_obra" not in st.session_state:
+    st.session_state["mostrar_form_agregar_obra"] = False
+if "cambios_obras_pendientes" not in st.session_state:
+    st.session_state["cambios_obras_pendientes"] = False
 
-if "ciclo_inicio" not in st.session_state:
-    st.session_state["ciclo_inicio"] = date(2026, 8, 31)
-if "ciclo_fin" not in st.session_state:
-    st.session_state["ciclo_fin"] = date(2026, 9, 30)
+if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state:
+    ciclo_ini_db, ciclo_fin_db = cargar_ciclo_global()
+    st.session_state["ciclo_inicio"] = ciclo_ini_db
+    st.session_state["ciclo_fin"] = ciclo_fin_db
 
 token_url = query_params.get("session")
 
@@ -944,11 +1198,6 @@ delta_dias = (fin_mes - inicio_mes).days + 1
 fechas_periodo = [inicio_mes + timedelta(days=i) for i in range(delta_dias)]
 dias_validos_periodo = {f.day for f in fechas_periodo}
 
-MESES_ES = {
-    1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL",
-    5: "MAYO", 6: "JUNIO", 7: "JULIO", 8: "AGOSTO",
-    9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"
-}
 nombre_mes_dinamico = f"{MESES_ES[fin_mes.month]} {fin_mes.year}"
 
 # ==========================================================
@@ -981,9 +1230,9 @@ if not st.session_state.autenticado:
 else:
     correo_google = st.session_state.user_email
     usuarios_autorizados = cargar_trabajadores()
-    lista_obras = cargar_obras()
     nombre_trabajador = st.session_state.nombre_usuario
     es_admin = st.session_state.get("rol_usuario", "trabajador") == "admin"
+    lista_obras = cargar_obras(solo_activas=not es_admin)
     hoja_usuario = obtener_hoja_trabajador(nombre_trabajador)
 
     if es_admin and st.session_state.get("fecha_admin_simulada") is not None:
@@ -1046,8 +1295,11 @@ else:
 
         st.caption("Ajustes del sistema y control global de personal.")
 
-        with st.expander("🏗️ Gestión de Personal y Obras"):
-            pestana_trab, pestana_obr = st.tabs(["👤 Agregar Trabajador", "🏗️ Agregar Obra"])
+        with st.expander("🏗 Gestión de Personal y Obras"):
+            pestana_trab, pestana_obr = st.tabs([
+                "👤 Agregar Trabajador",
+                "🏗️ Obras"
+            ])
 
             with pestana_trab:
                 with st.form("form_nuevo_trabajador"):
@@ -1139,40 +1391,109 @@ else:
                                 st.error(f"Error al registrar trabajador: {err_trab}")
 
             with pestana_obr:
-                with st.form("form_nueva_obra"):
-                    col_o1, col_o2 = st.columns([70, 30])
-                    with col_o1:
-                        nombre_nueva_obra = st.text_input("Nombre del Proyecto / Obra (Ej: LOTE 15)")
-                    with col_o2:
-                        st.write("")
-                        st.write("")
-                        btn_crear_obra = st.form_submit_button("➕ Registrar Obra", use_container_width=True)
+                c_tit_o, c_btn_add_o = st.columns([70, 30])
+                with c_tit_o:
+                    st.markdown("**Lista completa de obras**")
+                with c_btn_add_o:
+                    if st.button("➕ Agregar", key="btn_toggle_add_obra", use_container_width=True):
+                        st.session_state["mostrar_form_agregar_obra"] = not st.session_state["mostrar_form_agregar_obra"]
+                        st.rerun()
 
-                    if btn_crear_obra:
-                        obra_limpia = nombre_nueva_obra.strip().upper()
-                        if not obra_limpia:
-                            st.warning("⚠️ Debes escribir el nombre de la obra.")
-                        elif any(obra_limpia == o.upper() for o in lista_obras):
-                            st.error("❌ Esta obra ya existe en la lista.")
-                        else:
-                            try:
-                                libro_admin = conectar_libro()
-                                hoja_o = libro_admin.worksheet("OBRAS")
-                                filas_actuales = len(hoja_o.get_all_values())
-                                hoja_o.append_row([str(filas_actuales), obra_limpia])
-                                cargar_obras.clear()
+                if st.session_state["mostrar_form_agregar_obra"]:
+                    with st.form("form_agregar_obra_inline"):
+                        txt_nueva_obra = st.text_input("Nombre de la nueva obra (Ej: Lote 15)", placeholder="Ej: Lote 15")
+                        chk_nueva_activa = st.checkbox("Activa para todos", value=True)
+                        btn_ok_nueva = st.form_submit_button("➕ Añadir a la lista", use_container_width=True)
+
+                        if btn_ok_nueva:
+                            obra_limpia = txt_nueva_obra.strip()
+                            todas_actuales = obtener_detalle_obras()
+                            if not obra_limpia:
+                                st.warning("⚠️ Escribe un nombre para la obra.")
+                            elif any(obra_limpia.upper() == o["nombre"].upper() for o in todas_actuales):
+                                st.error("❌ Esa obra ya existe.")
+                            else:
+                                siguiente_id = str(len(todas_actuales) + 1)
+                                nueva_fila_idx = len(todas_actuales) + 2
+                                todas_actuales.append({
+                                    "fila_idx": nueva_fila_idx,
+                                    "codigo": siguiente_id,
+                                    "nombre": obra_limpia,
+                                    "activa": chk_nueva_activa,
+                                })
+                                st.session_state["detalle_obras_cache"] = todas_actuales
+                                st.session_state["cambios_obras_pendientes"] = True
+                                st.session_state["mostrar_form_agregar_obra"] = False
                                 st.rerun()
-                            except Exception as err_obr:
-                                st.error(f"Error al guardar obra: {err_obr}")
+
+                detalles_obras = obtener_detalle_obras()
+                for item_o in detalles_obras:
+                    f_idx = item_o["fila_idx"]
+                    nom_o = item_o["nombre"]
+                    est_o = item_o["activa"]
+
+                    # En móvil usamos proporciones compactas para mantener check + nombre + lápiz en una fila
+                    c_chk, c_nom, c_ren = st.columns([15, 67, 18])
+                    with c_chk:
+                        nuevo_estado = st.checkbox(
+                            "Activa",
+                            value=est_o,
+                            key=f"chk_obra_{f_idx}",
+                            label_visibility="collapsed"
+                        )
+                        if nuevo_estado != est_o:
+                            item_o["activa"] = nuevo_estado
+                            st.session_state["cambios_obras_pendientes"] = True
+                            st.rerun()
+
+                    with c_nom:
+                        icono_estado = "✔" if est_o else "✖"
+                        color_txt = "#4ade80" if est_o else "#9ca3af"
+                        st.markdown(
+                            f'<div style="padding:6px 2px; font-size:0.84rem; color:{color_txt}; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">'
+                            f'{icono_estado} {nom_o}'
+                            f'</div>',
+                            unsafe_allow_html=True
+                        )
+
+                    with c_ren:
+                        if st.button("✏️", key=f"btn_ren_obra_{f_idx}", use_container_width=True):
+                            st.session_state["obra_editando_fila"] = None if st.session_state["obra_editando_fila"] == f_idx else f_idx
+                            st.rerun()
+
+                    if st.session_state["obra_editando_fila"] == f_idx:
+                        with st.form(key=f"form_ren_obra_{f_idx}"):
+                            nombre_ren = st.text_input("Nuevo nombre", value=nom_o)
+                            btn_save_r = st.form_submit_button("Aplicar nombre", use_container_width=True)
+                            if btn_save_r:
+                                nombre_ren_limpio = nombre_ren.strip()
+                                if not nombre_ren_limpio:
+                                    st.warning("⚠️ El nombre no puede estar vacío.")
+                                else:
+                                    item_o["nombre"] = nombre_ren_limpio
+                                    st.session_state["cambios_obras_pendientes"] = True
+                                    st.session_state["obra_editando_fila"] = None
+                                    st.rerun()
+
+                if st.session_state.get("cambios_obras_pendientes", False):
+                    st.info("Hay cambios de obras listos para guardar en Google Sheets.")
+                if st.button("💾 Guardar Obras en Google Sheets", key="btn_guardar_obras_batch", use_container_width=True):
+                    with st.spinner("Guardando obras en Google Sheets..."):
+                        try:
+                            sincronizar_todas_las_obras_a_sheets(detalles_obras)
+                            st.session_state["cambios_obras_pendientes"] = False
+                            st.success("¡Lista de obras guardada correctamente!")
+                            st.rerun()
+                        except Exception as e_batch:
+                            st.error(f"Error al guardar en Sheets (espera unos segundos si hubo límite de cuota): {e_batch}")
 
         with st.expander("🎨 Herramientas de Mantenimiento"):
-            st.caption("Sincroniza, colorea masivamente y coloca ceros en las filas de Hora Extra y Hora Recargo vacías.")
+            st.caption(f"Sincroniza, colorea masivamente y coloca ceros en las filas de Hora Extra y Hora Recargo vacías ({MESES_ES[fin_mes.month]}).")
             if st.button("🖌️ Ejecutar Sincronización y Rellenar Ceros", use_container_width=True):
-                with st.spinner("Procesando hojas OBRAS y SEPTIEMBRE de forma segura..."):
+                with st.spinner(f"Procesando hojas OBRAS y {MESES_ES[fin_mes.month]} de forma segura..."):
                     try:
                         libro_m = conectar_libro()
                         
-                        # 1. Colorear OBRAS
                         hoja_o = libro_m.worksheet("OBRAS")
                         filas_o = hoja_o.get_all_values()[1:]
                         reqs_o = []
@@ -1198,58 +1519,59 @@ else:
                             libro_m.batch_update({"requests": reqs_o})
                             time_lib.sleep(1.5)
 
-                        # 2. Sincronizar SEPTIEMBRE: Ceros en filas HORA (Extra y Recargo), colores en Obras
-                        hoja_s = libro_m.worksheet("SEPTIEMBRE")
-                        valores_s = hoja_s.get_all_values()
-                        reqs_s = []
-                        celdas_a_actualizar = []
+                        hoja_s = obtener_hoja_resumen_mensual(libro_m, fin_mes.month)
+                        if hoja_s:
+                            valores_s = hoja_s.get_all_values()
+                            reqs_s = []
+                            celdas_a_actualizar = []
 
-                        for row_idx, fila in enumerate(valores_s):
-                            if row_idx > 0 and len(fila) > 0 and fila[0].strip():
-                                nombre_txt = fila[0].strip().upper()
-                                
-                                if "HORA" in nombre_txt:
-                                    for col_idx in range(1, min(32, len(fila))):
-                                        txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
-                                        if not txt_celda or txt_celda == "NONE":
-                                            letra_col = gspread.utils.rowcol_to_a1(row_idx + 1, col_idx + 1)
-                                            letra_col_limpia = "".join([c for c in letra_col if c.isalpha()])
-                                            celdas_a_actualizar.append({
-                                                'range': f"{letra_col_limpia}{row_idx + 1}",
-                                                'values': [[0]]
-                                            })
-                                else:
-                                    for col_idx in range(1, min(32, len(fila))):
-                                        txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
-                                        if txt_celda and txt_celda != "0":
-                                            col_c = COLORES_OBRAS_APP.get(txt_celda, {"red": 1.0, "green": 1.0, "blue": 1.0})
-                                            reqs_s.append({
-                                                "repeatCell": {
-                                                    "range": {
-                                                        "sheetId": hoja_s.id,
-                                                        "startRowIndex": row_idx,
-                                                        "endRowIndex": row_idx + 1,
-                                                        "startColumnIndex": col_idx,
-                                                        "endColumnIndex": col_idx + 1
-                                                    },
-                                                    "cell": {"userEnteredFormat": {"backgroundColor": col_c}},
-                                                    "fields": "userEnteredFormat.backgroundColor"
-                                                }
-                                            })
+                            for row_idx, fila in enumerate(valores_s):
+                                if row_idx > 0 and len(fila) > 0 and fila[0].strip():
+                                    nombre_txt = fila[0].strip().upper()
+                                    
+                                    if "HORA" in nombre_txt:
+                                        for col_idx in range(1, min(32, len(fila))):
+                                            txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
+                                            if not txt_celda or txt_celda == "NONE":
+                                                letra_col = gspread.utils.rowcol_to_a1(row_idx + 1, col_idx + 1)
+                                                letra_col_limpia = "".join([c for c in letra_col if c.isalpha()])
+                                                celdas_a_actualizar.append({
+                                                    'range': f"{letra_col_limpia}{row_idx + 1}",
+                                                    'values': [[0]]
+                                                })
+                                    else:
+                                        for col_idx in range(1, min(32, len(fila))):
+                                            txt_celda = fila[col_idx].strip().upper() if col_idx < len(fila) else ""
+                                            if txt_celda and txt_celda != "0":
+                                                sigla_c = obtener_sigla_obra(txt_celda)
+                                                col_c = COLORES_OBRAS_APP.get(sigla_c.upper(), COLORES_OBRAS_APP.get(txt_celda, {"red": 1.0, "green": 1.0, "blue": 1.0}))
+                                                reqs_s.append({
+                                                    "repeatCell": {
+                                                        "range": {
+                                                            "sheetId": hoja_s.id,
+                                                            "startRowIndex": row_idx,
+                                                            "endRowIndex": row_idx + 1,
+                                                            "startColumnIndex": col_idx,
+                                                            "endColumnIndex": col_idx + 1
+                                                        },
+                                                        "cell": {"userEnteredFormat": {"backgroundColor": col_c}},
+                                                        "fields": "userEnteredFormat.backgroundColor"
+                                                    }
+                                                })
 
-                        if reqs_s:
-                            chunk = 150
-                            for i in range(0, len(reqs_s), chunk):
-                                libro_m.batch_update({"requests": reqs_s[i:i+chunk]})
-                                time_lib.sleep(1.2)
+                            if reqs_s:
+                                chunk = 150
+                                for i in range(0, len(reqs_s), chunk):
+                                    libro_m.batch_update({"requests": reqs_s[i:i+chunk]})
+                                    time_lib.sleep(1.2)
 
-                        if celdas_a_actualizar:
-                            chunk_c = 100
-                            for i in range(0, len(celdas_a_actualizar), chunk_c):
-                                hoja_s.batch_update(celdas_a_actualizar[i:i+chunk_c], value_input_option='USER_ENTERED')
-                                time_lib.sleep(1.2)
+                            if celdas_a_actualizar:
+                                chunk_c = 100
+                                for i in range(0, len(celdas_a_actualizar), chunk_c):
+                                    hoja_s.batch_update(celdas_a_actualizar[i:i+chunk_c], value_input_option='USER_ENTERED')
+                                    time_lib.sleep(1.2)
 
-                        st.success("¡Sincronización completada sin errores y con ceros aplicados en Hora Extra y Recargo!")
+                        st.success("¡Sincronización completada sin errores y con ceros aplicados!")
                     except Exception as err_c:
                         st.error(f"Error en la sincronización: {err_c}")
 
@@ -1282,14 +1604,20 @@ else:
             with c_f2:
                 nuevo_fin = st.date_input("Término de Ciclo", value=st.session_state["ciclo_fin"])
 
-            if (nuevo_inicio != st.session_state["ciclo_inicio"]) or (nuevo_fin != st.session_state["ciclo_fin"]):
+            if st.button("💾 Guardar Nuevo Rango de Fechas", use_container_width=True):
                 if nuevo_fin < nuevo_inicio:
                     st.warning("⚠️ La fecha de término debe ser igual o posterior a la fecha de inicio.")
-                elif st.button("💾 Guardar Nuevo Rango de Fechas", use_container_width=True):
-                    st.session_state["ciclo_inicio"] = nuevo_inicio
-                    st.session_state["ciclo_fin"] = nuevo_fin
-                    obtener_resumen_individual_optimizado.clear()
-                    st.rerun()
+                else:
+                    with st.spinner("Guardando ciclo global en Google Sheets..."):
+                        try:
+                            guardar_ciclo_global(nuevo_inicio, nuevo_fin)
+                            st.session_state["ciclo_inicio"] = nuevo_inicio
+                            st.session_state["ciclo_fin"] = nuevo_fin
+                            obtener_resumen_individual_optimizado.clear()
+                            st.success("¡Rango de fechas guardado permanentemente para todos los usuarios!")
+                            st.rerun()
+                        except Exception as err_cfg:
+                            st.error(f"Error al guardar ciclo: {err_cfg}")
 
             st.write("")
             col_b_ciclo1, col_b_ciclo2 = st.columns(2)
@@ -1311,9 +1639,10 @@ else:
                         st.warning("⚠️ La fecha de término debe ser igual o posterior a la fecha de inicio.")
                     else:
                         with st.spinner("Reorganizando hojas de todo el personal en Google Sheets..."):
-                            errores_reinicio = reiniciar_hojas_nuevo_ciclo(nuevo_inicio, nuevo_fin, usuarios_autorizados)
+                            guardar_ciclo_global(nuevo_inicio, nuevo_fin)
                             st.session_state["ciclo_inicio"] = nuevo_inicio
                             st.session_state["ciclo_fin"] = nuevo_fin
+                            errores_reinicio = reiniciar_hojas_nuevo_ciclo(nuevo_inicio, nuevo_fin, usuarios_autorizados)
                             if "filas_planilla" in st.session_state: del st.session_state["filas_planilla"]
                             obtener_resumen_individual_optimizado.clear()
                             if errores_reinicio:
@@ -1366,7 +1695,7 @@ else:
                         sal_adm = str(r[3]).strip() if len(r) > 3 and str(r[3]).strip() not in ["None"] else ""
                         obr_adm = str(r[6]).strip() if len(r) > 6 and str(r[6]).strip() not in ["None"] else ""
                         if ent_adm or sal_adm or obr_adm:
-                            clave = "31_0" if (num_dia == 31 and idx_r == 0) else str(num_dia)
+                            clave = str(num_dia)
                             dias_con_registro_set.add(clave)
 
                         if len(r) > 4:
@@ -1382,7 +1711,7 @@ else:
                     if (f.weekday() == 6) or (f.strftime("%Y-%m-%d") in FERIADOS):
                         continue
                     
-                    clave_dia_esperado = "31_0" if (f.day == 31 and idx_f == 0) else str(f.day)
+                    clave_dia_esperado = str(f.day)
                     tiene_datos = clave_dia_esperado in dias_con_registro_set
                     
                     if f.weekday() == 5 and f < hoy:
@@ -1429,7 +1758,7 @@ else:
             if "vista_actual" not in st.session_state:
                 st.session_state["vista_actual"] = "REGISTRO"
 
-            val_default = etiqueta_mes if st.session_state["vista_actual"] in ["SEPTIEMBRE", "REGISTRO"] else "📊 RESUMEN DEL MES"
+            val_default = etiqueta_mes if st.session_state["vista_actual"] in ["OCTUBRE", "DICIEMBRE", "REGISTRO"] else "📊 RESUMEN DEL MES"
 
             seleccion = st.pills(
                 "",
@@ -1447,7 +1776,7 @@ else:
                 st.rerun()
 
         with c_gear:
-            with st.popover("⚙️"):
+            with st.popover("⚙"):
                 st.markdown(f"**👤 {nombre_trabajador}**")
                 if es_admin:
                     st.markdown("🔑 *Rol: Administrador*")
@@ -1456,6 +1785,8 @@ else:
                 if st.button("🔄 Actualizar Mis Horas", use_container_width=True):
                     if "filas_planilla" in st.session_state:
                         del st.session_state["filas_planilla"]
+                    cargar_ciclo_global.clear()
+                    obtener_detalle_obras(forzar_recarga=True)
                     obtener_resumen_individual_optimizado.clear()
                     st.rerun()
 
@@ -1509,7 +1840,7 @@ else:
             hr_val = str(r[5]).strip() if len(r) > 5 and str(r[5]).strip() not in ["None", "0:00:00"] else ""
             obra_val = str(r[6]).strip() if len(r) > 6 and str(r[6]).strip() not in ["None"] else ""
 
-            clave_dia = "31_0" if (num_dia == 31 and idx == 0) else str(num_dia)
+            clave_dia = str(num_dia)
 
             if idx < len(fechas_periodo) and fechas_periodo[idx].day == num_dia:
                 f_fila = fechas_periodo[idx]
@@ -1526,7 +1857,6 @@ else:
 
             total_hn += extrae_minutos_texto(hn_val)
             total_hr += extrae_minutos_texto(hr_val)
-
             es_domingo_o_feriado = False
             if f_fila:
                 es_domingo_o_feriado = (f_fila.weekday() == 6) or (f_fila.strftime("%Y-%m-%d") in FERIADOS)
@@ -1554,10 +1884,10 @@ else:
                     "HORA EXTRA": "", "HORA RECARGO": "", "OBRA": ""
                 })
 
-        registros_tabla = sorted(registros_tabla, key=lambda x: (0 if x["CLAVE"] == "31_0" else x["DÍA"]))
+        registros_tabla = sorted(registros_tabla, key=lambda x: x["DÍA"])
 
         # VISTA A: REGISTRO DIARIO
-        if st.session_state["vista_actual"] in ["SEPTIEMBRE", "REGISTRO"]:
+        if st.session_state["vista_actual"] in ["OCTUBRE", "DICIEMBRE", "REGISTRO"]:
             st.subheader(f"{nombre_mes_dinamico}")
             
             val_hn_str = minutos_a_hora_str(total_hn)
@@ -1580,7 +1910,7 @@ else:
             dias_pendientes = []
             for idx_f, f in enumerate(fechas_periodo):
                 num_dia = f.day
-                clave_f = "31_0" if (num_dia == 31 and idx_f == 0) else str(num_dia)
+                clave_f = str(num_dia)
                 fecha_iso = f.strftime("%Y-%m-%d")
                 es_domingo_o_feriado = (f.weekday() == 6) or (fecha_iso in FERIADOS)
 
@@ -1636,25 +1966,26 @@ else:
                                 guardar_btn = st.form_submit_button("💾 Guardar Registro", use_container_width=True)
 
                             if guardar_btn:
-                                es_especial = inp_ob and inp_ob.strip().upper() in ["PERMISO", "NO TRABAJA", "VACACIONES", "LICENCIA"]
+                                es_especial = inp_ob and inp_ob.strip().upper() in OBRAS_ESPECIALES
                                 if not inp_ob:
                                     st.warning("⚠️ Debes seleccionar una Obra.")
                                 elif not es_especial and (inp_ent is None or inp_sal is None):
                                     st.warning("⚠️ Debes ingresar Entrada y Salida para las obras normales.")
                                 else:
                                     try:
-                                        fila_n = 2 + idx_f
+                                        fila_n = fila_segun_dia(num_dia)
+                                        obra_nombre_completo = str(inp_ob).strip()
+                                        
                                         if es_especial:
                                             hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["-", "-"]], value_input_option="RAW")
-                                            hoja_usuario.update(f"G{fila_n}", [[inp_ob]], value_input_option="RAW")
+                                            hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="RAW")
                                         else:
                                             ent_str = inp_ent.strftime("%H:%M")
                                             sal_str = inp_sal.strftime("%H:%M")
                                             hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
-                                            hoja_usuario.update(f"G{fila_n}", [[inp_ob]], value_input_option="USER_ENTERED")
+                                            hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
 
-                                        # PINTAR QUIRÚRGICAMENTE ESTE DÍA
-                                        pintar_celda_especifica_septiembre(nombre_trabajador, num_dia, inp_ob)
+                                        actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_nombre_completo, fin_mes.month)
 
                                         if "filas_planilla" in st.session_state:
                                             del st.session_state["filas_planilla"]
@@ -1760,8 +2091,16 @@ else:
                         val_e = str_a_time(datos_d.get("entrada", ""))
                         val_s = str_a_time(datos_d.get("salida", ""))
                         val_o = datos_d.get("obra", "")
-                        obras_upper = [o.strip().upper() for o in lista_obras]
-                        idx_o = obras_upper.index(val_o.strip().upper()) if val_o and val_o.strip().upper() in obras_upper else 0
+
+                        opciones_edicion = list(lista_obras)
+                        if val_o and not any(o.upper() == val_o.strip().upper() for o in opciones_edicion):
+                            opciones_edicion.insert(0, val_o)
+                        
+                        idx_o = 0
+                        for i_opc, opc_txt in enumerate(opciones_edicion):
+                            if opc_txt.strip().upper() == val_o.strip().upper() or obtener_sigla_obra(opc_txt) == obtener_sigla_obra(val_o):
+                                idx_o = i_opc
+                                break
 
                         with st.form(key=f"form_inline_dia_{clave_r}"):
                             c1e, c2e = st.columns(2)
@@ -1770,7 +2109,7 @@ else:
                             with c2e:
                                 edit_sal = st.time_input("Salida", value=val_s, key=f"rs_{clave_r}")
                             
-                            edit_ob = st.selectbox("Obra", options=lista_obras, index=idx_o, key=f"ro_{clave_r}")
+                            edit_ob = st.selectbox("Obra", options=opciones_edicion, index=idx_o, key=f"ro_{clave_r}")
 
                             st.write("")
                             b1, b2 = st.columns(2)
@@ -1780,7 +2119,7 @@ else:
                                 btn_borrar_edit = st.form_submit_button("🧹 Limpiar Registro", use_container_width=True)
 
                             if btn_guardar_edit:
-                                es_especial_edit = edit_ob and edit_ob.strip().upper() in ["PERMISO", "NO TRABAJA", "VACACIONES", "LICENCIA"]
+                                es_especial_edit = edit_ob and edit_ob.strip().upper() in OBRAS_ESPECIALES
                                 if not edit_ob:
                                     st.warning("⚠️ Debes seleccionar Obra.")
                                 elif not es_especial_edit and (edit_ent is None or edit_sal is None):
@@ -1788,17 +2127,18 @@ else:
                                 else:
                                     try:
                                         fila_n = datos_d.get("fila_sheet", fila_segun_dia(d))
+                                        obra_edit_completa = str(edit_ob).strip()
+
                                         if es_especial_edit:
                                             hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["-", "-"]], value_input_option="RAW")
-                                            hoja_usuario.update(f"G{fila_n}", [[edit_ob]], value_input_option="RAW")
+                                            hoja_usuario.update(f"G{fila_n}", [[obra_edit_completa]], value_input_option="RAW")
                                         else:
                                             ent_str = edit_ent.strftime("%H:%M")
                                             sal_str = edit_sal.strftime("%H:%M")
                                             hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
-                                            hoja_usuario.update(f"G{fila_n}", [[edit_ob]], value_input_option="USER_ENTERED")
+                                            hoja_usuario.update(f"G{fila_n}", [[obra_edit_completa]], value_input_option="USER_ENTERED")
 
-                                        # PINTAR QUIRÚRGICAMENTE ESTE DÍA (EDICIÓN)
-                                        pintar_celda_especifica_septiembre(nombre_trabajador, d, edit_ob)
+                                        actualizar_celda_mes_resumen(nombre_trabajador, d, obra_edit_completa, fin_mes.month)
 
                                         if "filas_planilla" in st.session_state:
                                             del st.session_state["filas_planilla"]
@@ -1814,8 +2154,7 @@ else:
                                     hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["", ""]], value_input_option="USER_ENTERED")
                                     hoja_usuario.update(f"G{fila_n}", [[""]], value_input_option="USER_ENTERED")
 
-                                    # PINTAR QUIRÚRGICAMENTE ESTE DÍA EN BLANCO (LIMPIEZA)
-                                    pintar_celda_especifica_septiembre(nombre_trabajador, d, "")
+                                    actualizar_celda_mes_resumen(nombre_trabajador, d, "", fin_mes.month)
 
                                     if "filas_planilla" in st.session_state:
                                         del st.session_state["filas_planilla"]
