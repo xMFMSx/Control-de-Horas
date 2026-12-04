@@ -394,7 +394,7 @@ div[data-testid="stHorizontalBlock"]:has([data-testid="stPopover"]) [data-testid
     justify-content: center !important;
 }
 
-div[data-testid="stPopoverBody"] {
+div[data-testid="stPopoverBody"]:not(:has(.lista-meses-popover)) {
     right: 0px !important;
     left: auto !important;
     transform: translateY(50px) !important;
@@ -402,6 +402,28 @@ div[data-testid="stPopoverBody"] {
     background-color: var(--bg-tarjeta) !important;
     border: 1px solid var(--borde) !important;
     color: var(--texto-principal) !important;
+}
+div[data-testid="stPopoverBody"]:has(.lista-meses-popover) {
+    width: 135px !important;
+    min-width: 135px !important;
+    max-width: 135px !important;
+    padding: 6px !important;
+    box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45) !important;
+    background-color: var(--bg-tarjeta) !important;
+    border: 1px solid var(--borde) !important;
+    color: var(--texto-principal) !important;
+    border-radius: 8px !important;
+}
+div[data-testid="stPopoverBody"]:has(.lista-meses-popover) button {
+    padding: 0.30rem 0.5rem !important;
+    min-height: 32px !important;
+    font-size: 0.82rem !important;
+    background-color: var(--bg-contenedor) !important;
+    border: 1px solid var(--borde) !important;
+    color: var(--texto-principal) !important;
+}
+div[data-testid="stPopoverBody"]:has(.lista-meses-popover) button:hover {
+    border-color: var(--color-acento) !important;
 }
 
 div[data-testid="stSegmentedControl"],
@@ -638,9 +660,11 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="
     border-radius: 8px !important;
     font-weight: 600 !important;
     font-size: 0.85rem !important;
-    padding: 0.35rem 0.75rem !important;
+    padding: 0.35rem 0.65rem !important;
     min-height: 36px !important;
-    width: auto !important;
+    width: 135px !important;
+    min-width: 135px !important;
+    max-width: 135px !important;
 }
 </style>""", unsafe_allow_html=True)
 
@@ -2315,13 +2339,13 @@ else:
                 st.markdown('<div class="titulo-resumen-mensual">RESUMEN MENSUAL</div>', unsafe_allow_html=True)
             with c_sel_mes:
                 mes_seleccionado = st.session_state.get("mes_resumen_seleccionado", mes_actual_label)
+                opciones_desplegable = [m for m in opciones_meses if m != mes_seleccionado]
                 with st.popover(f"{mes_seleccionado}"):
-                    for opc_mes in opciones_meses:
-                        tipo_btn = "primary" if opc_mes == mes_seleccionado else "secondary"
-                        if st.button(opc_mes, key=f"btn_mes_res_{opc_mes}", use_container_width=True, type=tipo_btn):
-                            if opc_mes != mes_seleccionado:
-                                st.session_state["mes_resumen_seleccionado"] = opc_mes
-                                st.rerun()
+                    st.markdown('<div class="lista-meses-popover"></div>', unsafe_allow_html=True)
+                    for opc_mes in opciones_desplegable:
+                        if st.button(opc_mes, key=f"btn_mes_res_{opc_mes}", use_container_width=True):
+                            st.session_state["mes_resumen_seleccionado"] = opc_mes
+                            st.rerun()
 
             if error_drive and es_admin:
                 st.caption(f"⚠️ Drive: {error_drive}")
