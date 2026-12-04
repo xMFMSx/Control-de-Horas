@@ -674,22 +674,15 @@ def listar_meses_respaldados_drive(mes_actual_nombre: str, year_actual: int, mes
             },
         )
         carpetas = resp_carpeta.json().get("files", [])
-        if not carpetas:
-            return []
+        archivos = []
+        for carp in carpetas:
+            archivos.extend(client.list_spreadsheet_files(folder_id=carp["id"]))
 
-        folder_id = carpetas[0]["id"]
-        resp_archivos = client.http_client.request(
-            "get",
-            "https://www.googleapis.com/drive/v3/files",
-            params={
-                "q": f"mimeType='application/vnd.google-apps.spreadsheet' and '{folder_id}' in parents and trashed=false",
-                "pageSize": 100,
-                "supportsAllDrives": True,
-                "includeItemsFromAllDrives": True,
-                "fields": "files(id,name,createdTime,modifiedTime)",
-            },
-        )
-        archivos = resp_archivos.json().get("files", [])
+        if not archivos:
+            archivos = [
+                f for f in client.list_spreadsheet_files()
+                if any(m_nom in str(f.get("name", "")).upper() for m_nom in MESES_ES.values())
+            ]
 
         import re
         respaldos = []
