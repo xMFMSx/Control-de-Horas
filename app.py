@@ -647,20 +647,25 @@ def verificar_token(token: str):
     return None
 
 @st.cache_resource(ttl=600)
-def conectar_libro():
+def conectar_cliente():
     scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
+    if "gcp_service_account" in st.secrets:
+        cred_dict = dict(st.secrets["gcp_service_account"])
+        creds = ServiceAccountCredentials.from_json_keyfile_dict(cred_dict, scope)
+    else:
+        creds = ServiceAccountCredentials.from_json_keyfile_name("credenciales.json", scope)
+    return gspread.authorize(creds)
+
+@st.cache_resource(ttl=600)
+def conectar_libro():
     for intento in range(4):
         try:
-            if "gcp_service_account" in st.secrets:
-                cred_dict = dict(st.secrets["gcp_service_account"])
-                creds = ServiceAccountCredentials.from_json_keyfile_dict(cred_dict, scope)
-            else:
-                creds = ServiceAccountCredentials.from_json_keyfile_name("credenciales.json", scope)
-            client = gspread.authorize(creds)
+            client = conectar_cliente()
             return client.open("APP DE HORAS")
         except Exception as e:
             if intento == 3:
                 raise e
+            conectar_cliente.clear()
             time_lib.sleep(1.5)
 
 def obtener_hoja_cacheada(titulo_hoja: str):
@@ -686,8 +691,7 @@ def obtener_hoja_cacheada(titulo_hoja: str):
 def listar_meses_respaldados_drive(mes_actual_nombre: str, year_actual: int, mes_actual_num: int):
     """Lista los últimos 3 meses respaldados dentro de la carpeta HORAS EXTRAS en Google Drive."""
     try:
-        libro = conectar_libro()
-        client = libro.client
+        client = conectar_cliente()
 
         resp_carpeta = client.http_client.request(
             "get",
@@ -767,8 +771,7 @@ def listar_meses_respaldados_drive(mes_actual_nombre: str, year_actual: int, mes
 def cargar_datos_mes_respaldado(file_id: str, nombre_trabajador: str):
     """Lee en modo solo lectura las filas del trabajador desde un Google Sheet respaldado."""
     try:
-        libro_base = conectar_libro()
-        libro_resp = libro_base.client.open_by_key(file_id)
+        libro_resp = conectar_cliente().open_by_key(file_id)
         ws = obtener_hoja_trabajador_directa(libro_resp, nombre_trabajador)
         return ws.get_all_values()[1:]
     except Exception:
