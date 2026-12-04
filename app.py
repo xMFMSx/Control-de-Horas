@@ -407,6 +407,8 @@ div[data-testid="stPopoverBody"]:has(.lista-meses-popover) {
     width: 135px !important;
     min-width: 135px !important;
     max-width: 135px !important;
+    margin-top: 42px !important;
+    margin-left: 46px !important;
     padding: 6px !important;
     box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45) !important;
     background-color: var(--bg-tarjeta) !important;
