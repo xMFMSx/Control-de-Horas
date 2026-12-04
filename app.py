@@ -655,6 +655,105 @@ def obtener_hoja_cacheada(titulo_hoja: str):
     st.session_state[clave] = ws
     return ws
 
+@st.cache_data(ttl=600, show_spinner=False)
+def listar_meses_respaldados_drive(mes_actual_nombre: str, year_actual: int, mes_actual_num: int):
+    """Lista los últimos 3 meses respaldados dentro de la carpeta HORAS EXTRAS en Google Drive."""
+    try:
+        libro = conectar_libro()
+        client = libro.client
+
+        resp_carpeta = client.http_client.request(
+            "get",
+            "https://www.googleapis.com/drive/v3/files",
+            params={
+                "q": "mimeType='application/vnd.google-apps.folder' and name='HORAS EXTRAS' and trashed=false",
+                "pageSize": 10,
+                "supportsAllDrives": True,
+                "includeItemsFromAllDrives": True,
+                "fields": "files(id,name)",
+            },
+        )
+        carpetas = resp_carpeta.json().get("files", [])
+        if not carpetas:
+            return []
+
+        folder_id = carpetas[0]["id"]
+        resp_archivos = client.http_client.request(
+            "get",
+            "https://www.googleapis.com/drive/v3/files",
+            params={
+                "q": f"mimeType='application/vnd.google-apps.spreadsheet' and '{folder_id}' in parents and trashed=false",
+                "pageSize": 100,
+                "supportsAllDrives": True,
+                "includeItemsFromAllDrives": True,
+                "fields": "files(id,name,createdTime,modifiedTime)",
+            },
+        )
+        archivos = resp_archivos.json().get("files", [])
+
+        import re
+        respaldos = []
+        etiquetas_vistas = set()
+        mes_actual_up = mes_actual_nombre.strip().upper()
+
+        for arch in archivos:
+            nombre_arch = str(arch.get("name", "")).strip()
+            nombre_up = nombre_arch.upper()
+            if not nombre_arch or nombre_up == "APP DE HORAS":
+                continue
+            if nombre_up == mes_actual_up or nombre_up == f"{mes_actual_up} {year_actual}":
+                continue
+
+            mes_detectado = None
+            for m_num, m_nom in MESES_ES.items():
+                if m_nom in nombre_up:
+                    mes_detectado = m_num
+                    break
+
+            m_year = re.search(r"(20\d{2})", nombre_up)
+            if m_year:
+                year_detectado = int(m_year.group(1))
+            elif mes_detectado is not None:
+                year_detectado = year_actual - 1 if mes_detectado > mes_actual_num else year_actual
+            else:
+                year_detectado = year_actual
+
+            if mes_detectado is not None:
+                etiqueta = MESES_ES[mes_detectado].capitalize()
+                sort_key = (year_detectado, mes_detectado, arch.get("modifiedTime", ""))
+            else:
+                etiqueta = nombre_arch.title()
+                sort_key = (0, 0, arch.get("modifiedTime", ""))
+
+            if etiqueta.upper() in etiquetas_vistas:
+                continue
+            etiquetas_vistas.add(etiqueta.upper())
+
+            respaldos.append({
+                "label": etiqueta,
+                "id": arch["id"],
+                "name": nombre_arch,
+                "year": year_detectado,
+                "month": mes_detectado or mes_actual_num,
+                "_sort": sort_key,
+            })
+
+        respaldos.sort(key=lambda x: x["_sort"], reverse=True)
+        return respaldos[:3]
+    except Exception:
+        return []
+
+@st.cache_data(ttl=600, show_spinner=False)
+def cargar_datos_mes_respaldado(file_id: str, nombre_trabajador: str):
+    """Lee en modo solo lectura las filas del trabajador desde un Google Sheet respaldado."""
+    try:
+        libro_base = conectar_libro()
+        libro_resp = libro_base.client.open_by_key(file_id)
+        ws = obtener_hoja_trabajador_directa(libro_resp, nombre_trabajador)
+        return ws.get_all_values()[1:]
+    except Exception:
+        return []
+
 # ==========================================================
 # PERSISTENCIA GLOBAL DEL CICLO EN GOOGLE SHEETS
 # ==========================================================
@@ -1890,6 +1989,7 @@ else:
                 st.session_state["vista_actual"] = nueva_vista
                 if nueva_vista == "REGISTRO":
                     st.session_state["dia_en_edicion"] = None
+                    st.session_state["mes_resumen_seleccionado"] = MESES_ES[fin_mes.month].capitalize()
                 st.rerun()
 
         with c_gear:
@@ -1905,6 +2005,8 @@ else:
                     cargar_ciclo_global.clear()
                     obtener_detalle_obras(forzar_recarga=True)
                     obtener_resumen_individual_optimizado.clear()
+                    listar_meses_respaldados_drive.clear()
+                    cargar_datos_mes_respaldado.clear()
                     st.rerun()
 
                 if es_admin:
@@ -2151,10 +2253,91 @@ else:
 
         # VISTA B: RESUMEN MENSUAL
         elif st.session_state["vista_actual"] == "RESUMEN":
-            st.subheader("RESUMEN MENSUAL")
-            
-            val_hn_str = minutos_a_hora_str(total_hn)
-            val_hr_str = minutos_a_hora_str(total_hr)
+            mes_actual_label = MESES_ES[fin_mes.month].capitalize()
+            respaldos_drive = listar_meses_respaldados_drive(
+                MESES_ES[fin_mes.month], fin_mes.year, fin_mes.month
+            )
+            mapa_respaldos = {r["label"]: r for r in respaldos_drive}
+            opciones_meses = [mes_actual_label] + [r["label"] for r in respaldos_drive]
+
+            if st.session_state.get("_ultimo_trabajador_resumen") != nombre_trabajador:
+                st.session_state["_ultimo_trabajador_resumen"] = nombre_trabajador
+                st.session_state["mes_resumen_seleccionado"] = mes_actual_label
+
+            if st.session_state.get("mes_resumen_seleccionado") not in opciones_meses:
+                st.session_state["mes_resumen_seleccionado"] = mes_actual_label
+
+            c_tit_res, c_sel_mes = st.columns([70, 30])
+            with c_tit_res:
+                st.subheader("RESUMEN MENSUAL")
+            with c_sel_mes:
+                mes_seleccionado = st.selectbox(
+                    "Mes",
+                    options=opciones_meses,
+                    key="mes_resumen_seleccionado",
+                    label_visibility="collapsed",
+                )
+
+            es_solo_lectura = mes_seleccionado != mes_actual_label
+
+            if not es_solo_lectura:
+                registros_vista = registros_tabla
+                total_hn_vista = total_hn
+                total_hr_vista = total_hr
+                periodo_pdf = nombre_mes_dinamico
+                mes_pdf_year = fin_mes.year
+                mes_pdf_num = fin_mes.month
+            else:
+                info_resp = mapa_respaldos[mes_seleccionado]
+                resp_year = info_resp["year"]
+                resp_month = info_resp["month"]
+                st.caption(f"🔒 Solo lectura — Mes respaldado: {info_resp['name']}")
+                with st.spinner(f"Cargando respaldo de {mes_seleccionado}..."):
+                    filas_resp = cargar_datos_mes_respaldado(info_resp["id"], nombre_trabajador)
+
+                registros_vista = []
+                total_hn_vista = 0
+                total_hr_vista = 0
+                for idx_resp, r_resp in enumerate(filas_resp):
+                    if any("TOTAL" in str(x).upper() for x in r_resp):
+                        continue
+                    txt_d_r = str(r_resp[1]).strip() if len(r_resp) > 1 else ""
+                    num_dia_r = int(txt_d_r) if txt_d_r.isdigit() else (idx_resp + 1)
+
+                    ent_r = str(r_resp[2]).strip() if len(r_resp) > 2 and str(r_resp[2]).strip() not in ["None"] else ""
+                    sal_r = str(r_resp[3]).strip() if len(r_resp) > 3 and str(r_resp[3]).strip() not in ["None"] else ""
+                    hn_r = str(r_resp[4]).strip() if len(r_resp) > 4 and str(r_resp[4]).strip() not in ["None", "0:00:00"] else ""
+                    hr_r = str(r_resp[5]).strip() if len(r_resp) > 5 and str(r_resp[5]).strip() not in ["None", "0:00:00"] else ""
+                    ob_r = str(r_resp[6]).strip() if len(r_resp) > 6 and str(r_resp[6]).strip() not in ["None"] else ""
+
+                    total_hn_vista += extrae_minutos_texto(hn_r)
+                    total_hr_vista += extrae_minutos_texto(hr_r)
+
+                    try:
+                        f_fila_r = date(resp_year, resp_month, num_dia_r)
+                    except Exception:
+                        f_fila_r = None
+
+                    es_fin_semana = f_fila_r is not None and f_fila_r.weekday() in (5, 6)
+                    if ent_r or sal_r or ob_r or es_fin_semana:
+                        registros_vista.append({
+                            "CLAVE": f"resp_{idx_resp}_{num_dia_r}",
+                            "FECHA": f_fila_r,
+                            "DÍA": num_dia_r,
+                            "ENTRADA": ent_r,
+                            "SALIDA": sal_r,
+                            "HORA EXTRA": hn_r,
+                            "HORA RECARGO": hr_r,
+                            "OBRA": ob_r,
+                        })
+
+                registros_vista = sorted(registros_vista, key=lambda x: x["DÍA"])
+                periodo_pdf = f"{MESES_ES.get(resp_month, mes_seleccionado.upper())} {resp_year}"
+                mes_pdf_year = resp_year
+                mes_pdf_num = resp_month
+
+            val_hn_str = minutos_a_hora_str(total_hn_vista)
+            val_hr_str = minutos_a_hora_str(total_hr_vista)
             
             html_cards_res = f"""
             <div style="display: flex; gap: 10px; width: 100%; margin-bottom: 1rem;">
@@ -2174,9 +2357,8 @@ else:
             if "dia_en_edicion" not in st.session_state:
                 st.session_state["dia_en_edicion"] = None
 
-            if registros_tabla:
-                col_encabezado, _ = st.columns([93, 7])
-                with col_encabezado:
+            if registros_vista:
+                if es_solo_lectura:
                     st.markdown('''
                     <div class="contenedor-tabla-6 es-encabezado-6">
                         <div>DÍA</div>
@@ -2187,8 +2369,21 @@ else:
                         <div>OBRA</div>
                     </div>
                     ''', unsafe_allow_html=True)
+                else:
+                    col_encabezado, _ = st.columns([93, 7])
+                    with col_encabezado:
+                        st.markdown('''
+                        <div class="contenedor-tabla-6 es-encabezado-6">
+                            <div>DÍA</div>
+                            <div>ENTRADA</div>
+                            <div>SALIDA</div>
+                            <div>H.NORMAL</div>
+                            <div>H.RECARGO</div>
+                            <div>OBRA</div>
+                        </div>
+                        ''', unsafe_allow_html=True)
 
-                for r in registros_tabla:
+                for r in registros_vista:
                     d = r["DÍA"] 
                     clave_r = r["CLAVE"]
                     fecha_fila = r.get("FECHA")
@@ -2217,9 +2412,7 @@ else:
                     hr_val = r["HORA RECARGO"].strip() if r["HORA RECARGO"].strip() else "&nbsp;"
                     ob_val = r["OBRA"].strip() if r["OBRA"].strip() else "&nbsp;"
 
-                    c_fila, c_lapiz = st.columns([93, 7])
-
-                    with c_fila:
+                    if es_solo_lectura:
                         st.markdown(f'''
                         <div class="es-datos-6 contenedor-tabla-6 {clase_extra}">
                             <div>{dia_txt}</div>
@@ -2230,16 +2423,30 @@ else:
                             <div>{ob_val}</div>
                         </div>
                         ''', unsafe_allow_html=True)
+                    else:
+                        c_fila, c_lapiz = st.columns([93, 7])
 
-                    with c_lapiz:
-                        if st.button("✏️", key=f"btn_lapiz_{clave_r}"):
-                            if st.session_state.get("dia_en_edicion") == clave_r:
-                                st.session_state["dia_en_edicion"] = None
-                            else:
-                                st.session_state["dia_en_edicion"] = clave_r
-                            st.rerun()
+                        with c_fila:
+                            st.markdown(f'''
+                            <div class="es-datos-6 contenedor-tabla-6 {clase_extra}">
+                                <div>{dia_txt}</div>
+                                <div>{ent_val}</div>
+                                <div>{sal_val}</div>
+                                <div>{hn_val}</div>
+                                <div>{hr_val}</div>
+                                <div>{ob_val}</div>
+                            </div>
+                            ''', unsafe_allow_html=True)
 
-                    if st.session_state.get("dia_en_edicion") == clave_r:
+                        with c_lapiz:
+                            if st.button("✏️", key=f"btn_lapiz_{clave_r}"):
+                                if st.session_state.get("dia_en_edicion") == clave_r:
+                                    st.session_state["dia_en_edicion"] = None
+                                else:
+                                    st.session_state["dia_en_edicion"] = clave_r
+                                st.rerun()
+
+                    if not es_solo_lectura and st.session_state.get("dia_en_edicion") == clave_r:
                         datos_d = dict_por_dia.get(clave_r, {})
                         val_e = str_a_time(datos_d.get("entrada", ""))
                         val_s = str_a_time(datos_d.get("salida", ""))
@@ -2326,13 +2533,13 @@ else:
             if REPORTLAB_DISPONIBLE:
                 pdf_bytes = generar_pdf_horas(
                     nombre_trabajador,
-                    registros_tabla,
+                    registros_vista,
                     val_hn_str,
                     val_hr_str,
-                    nombre_mes_dinamico
+                    periodo_pdf
                 )
                 if pdf_bytes:
-                    nombre_archivo_pdf = f"Horas_{nombre_trabajador.replace(' ', '_')}_{fin_mes.strftime('%Y%m')}.pdf"
+                    nombre_archivo_pdf = f"Horas_{nombre_trabajador.replace(' ', '_')}_{mes_pdf_year}{mes_pdf_num:02d}.pdf"
 
                     st.download_button(
                         label="📄 DESCARGAR HORAS DEL MES EN PDF",
