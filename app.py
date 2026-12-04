@@ -626,6 +626,22 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     letter-spacing: 0.02em !important;
     white-space: nowrap !important;
 }
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="stPopover"] {
+    display: flex !important;
+    justify-content: flex-end !important;
+    width: 100% !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="stPopover"] > button {
+    background-color: var(--bg-contenedor) !important;
+    border: 1px solid var(--borde) !important;
+    color: var(--texto-principal) !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    font-size: 0.85rem !important;
+    padding: 0.35rem 0.75rem !important;
+    min-height: 36px !important;
+    width: auto !important;
+}
 </style>""", unsafe_allow_html=True)
 
 SECRET_KEY = "control_de_horas_firmado_token_2026"
@@ -772,8 +788,12 @@ def cargar_datos_mes_respaldado(file_id: str, nombre_trabajador: str):
     """Lee en modo solo lectura las filas del trabajador desde un Google Sheet respaldado."""
     try:
         libro_resp = conectar_cliente().open_by_key(file_id)
-        ws = obtener_hoja_trabajador_directa(libro_resp, nombre_trabajador)
-        return ws.get_all_values()[1:]
+        try:
+            resp = libro_resp.values_get(f"'{nombre_trabajador.strip()}'!A2:G45")
+            return resp.get("values", [])
+        except Exception:
+            ws = obtener_hoja_trabajador_directa(libro_resp, nombre_trabajador)
+            return ws.get("A2:G45")
     except Exception:
         return []
 
@@ -2294,12 +2314,14 @@ else:
             with c_tit_res:
                 st.markdown('<div class="titulo-resumen-mensual">RESUMEN MENSUAL</div>', unsafe_allow_html=True)
             with c_sel_mes:
-                mes_seleccionado = st.selectbox(
-                    "Mes",
-                    options=opciones_meses,
-                    key="mes_resumen_seleccionado",
-                    label_visibility="collapsed",
-                )
+                mes_seleccionado = st.session_state.get("mes_resumen_seleccionado", mes_actual_label)
+                with st.popover(f"{mes_seleccionado}"):
+                    for opc_mes in opciones_meses:
+                        tipo_btn = "primary" if opc_mes == mes_seleccionado else "secondary"
+                        if st.button(opc_mes, key=f"btn_mes_res_{opc_mes}", use_container_width=True, type=tipo_btn):
+                            if opc_mes != mes_seleccionado:
+                                st.session_state["mes_resumen_seleccionado"] = opc_mes
+                                st.rerun()
 
             if error_drive and es_admin:
                 st.caption(f"⚠️ Drive: {error_drive}")
