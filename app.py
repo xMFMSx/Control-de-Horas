@@ -404,11 +404,12 @@ div[data-testid="stPopoverBody"]:not(:has(.lista-meses-popover)) {
     color: var(--texto-principal) !important;
 }
 div[data-testid="stPopoverBody"]:has(.lista-meses-popover) {
-    width: 115px !important;
-    min-width: 115px !important;
-    max-width: 115px !important;
+    width: 128px !important;
+    min-width: 128px !important;
+    max-width: 128px !important;
+    box-sizing: border-box !important;
     margin-top: 38px !important;
-    margin-left: 56px !important;
+    margin-left: 60px !important;
     padding: 4px !important;
     box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45) !important;
     background-color: var(--bg-tarjeta) !important;
@@ -639,18 +640,23 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) {
     flex-wrap: nowrap !important;
     align-items: center !important;
     justify-content: space-between !important;
-    gap: 10px !important;
+    gap: 8px !important;
     margin-bottom: 0.6rem !important;
+    padding-right: 0 !important;
+    margin-right: 0 !important;
 }
 div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:first-child {
     flex: 1 1 auto !important;
     min-width: 0 !important;
 }
 div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-child {
-    flex: 0 0 115px !important;
-    width: 115px !important;
-    max-width: 115px !important;
-    min-width: 115px !important;
+    flex: 0 0 128px !important;
+    width: 128px !important;
+    max-width: 128px !important;
+    min-width: 128px !important;
+    padding: 0 !important;
+    display: flex !important;
+    justify-content: flex-end !important;
 }
 .titulo-resumen-mensual {
     font-size: 1.35rem !important;
@@ -662,7 +668,7 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
 div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="stPopover"] {
     display: flex !important;
     justify-content: flex-end !important;
-    width: 100% !important;
+    width: 128px !important;
 }
 div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="stPopover"] > button {
     background-color: var(--bg-contenedor) !important;
@@ -673,9 +679,10 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="
     font-size: 0.82rem !important;
     padding: 0.30rem 0.55rem !important;
     min-height: 34px !important;
-    width: 115px !important;
-    min-width: 115px !important;
-    max-width: 115px !important;
+    width: 128px !important;
+    min-width: 128px !important;
+    max-width: 128px !important;
+    box-sizing: border-box !important;
 }
 </style>""", unsafe_allow_html=True)
 
@@ -2351,7 +2358,7 @@ else:
             with c_sel_mes:
                 mes_seleccionado = st.session_state.get("mes_resumen_seleccionado", mes_actual_label)
                 opciones_desplegable = [m for m in opciones_meses if m != mes_seleccionado]
-                with st.popover(f"{mes_seleccionado}"):
+                with st.popover(f"{mes_seleccionado}", key=f"pop_mes_{mes_seleccionado}"):
                     st.markdown('<div class="lista-meses-popover"></div>', unsafe_allow_html=True)
                     for opc_mes in opciones_desplegable:
                         if st.button(opc_mes, key=f"btn_mes_res_{opc_mes}", use_container_width=True):
