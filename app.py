@@ -190,10 +190,16 @@ def actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_asignada, mes_
 # ==========================================================
 # FONDO DE PANTALLA PERSONALIZADO (BASE64)
 # ==========================================================
-def aplicar_fondo(nombre_archivo):
+@st.cache_data(show_spinner=False)
+def _cargar_fondo_b64(nombre_archivo):
     if os.path.exists(nombre_archivo):
         with open(nombre_archivo, "rb") as f:
-            datos_b64 = base64.b64encode(f.read()).decode()
+            return base64.b64encode(f.read()).decode()
+    return None
+
+def aplicar_fondo(nombre_archivo):
+    datos_b64 = _cargar_fondo_b64(nombre_archivo)
+    if datos_b64:
         st.markdown(f"""
             <style>
             .stApp {{
@@ -728,7 +734,7 @@ def obtener_hoja_trabajador(nombre_trabajador: str):
     st.session_state[clave] = hoja
     return hoja
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=600, show_spinner=False)
 def cargar_trabajadores():
     try:
         libro = conectar_libro()
@@ -749,6 +755,7 @@ def cargar_trabajadores():
 # ==========================================================
 # GESTIÓN DE OBRAS: LISTA COMPLETA + GUARDADO BATCH SIN [429]
 # ==========================================================
+@st.cache_data(ttl=600, show_spinner=False)
 def _leer_obras_desde_sheets():
     default_obras = [
         {"fila_idx": 2, "codigo": "1", "nombre": "Lote 1", "activa": True},
@@ -794,6 +801,8 @@ def _leer_obras_desde_sheets():
         return default_obras
 
 def obtener_detalle_obras(forzar_recarga=False):
+    if forzar_recarga:
+        _leer_obras_desde_sheets.clear()
     if forzar_recarga or "detalle_obras_cache" not in st.session_state:
         st.session_state["detalle_obras_cache"] = _leer_obras_desde_sheets()
     return st.session_state["detalle_obras_cache"]
@@ -911,11 +920,15 @@ def str_a_time(texto: str):
     except Exception:
         return None
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _cargar_registros_auth():
+    libro = conectar_libro()
+    hoja_t = libro.worksheet("TRABAJADORES")
+    return hoja_t.get_all_values()[1:]
+
 def validar_usuario(correo_ingresado, password_ingresada):
     try:
-        libro = conectar_libro()
-        hoja_t = libro.worksheet("TRABAJADORES")
-        registros = hoja_t.get_all_values()[1:]
+        registros = _cargar_registros_auth()
         correo_limpio = (correo_ingresado or "").strip().lower()
         for fila in registros:
             if len(fila) < 3: continue
@@ -1148,11 +1161,6 @@ if "mostrar_form_agregar_obra" not in st.session_state:
 if "cambios_obras_pendientes" not in st.session_state:
     st.session_state["cambios_obras_pendientes"] = False
 
-if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state:
-    ciclo_ini_db, ciclo_fin_db = cargar_ciclo_global()
-    st.session_state["ciclo_inicio"] = ciclo_ini_db
-    st.session_state["ciclo_fin"] = ciclo_fin_db
-
 token_url = query_params.get("session")
 
 if st.session_state.pop("cerrando_sesion", False):
@@ -1185,20 +1193,14 @@ if st.session_state.autenticado and st.session_state.user_email:
     tok = firmar_correo(st.session_state.user_email)
     if query_params.get("session") != tok:
         st.query_params["session"] = tok
-    
-    st.components.v1.html(f"""
-        <script>
-            localStorage.setItem("control_horas_session", "{tok}");
-        </script>
-    """, height=0)
 
-inicio_mes = st.session_state["ciclo_inicio"]
-fin_mes = st.session_state["ciclo_fin"]
-delta_dias = (fin_mes - inicio_mes).days + 1
-fechas_periodo = [inicio_mes + timedelta(days=i) for i in range(delta_dias)]
-dias_validos_periodo = {f.day for f in fechas_periodo}
-
-nombre_mes_dinamico = f"{MESES_ES[fin_mes.month]} {fin_mes.year}"
+    if not st.session_state.get("_localstorage_guardado"):
+        st.session_state["_localstorage_guardado"] = True
+        st.components.v1.html(f"""
+            <script>
+                localStorage.setItem("control_horas_session", "{tok}");
+            </script>
+        """, height=0)
 
 # ==========================================================
 # RUTAS CONDICIONALES ESTRICTAS
@@ -1228,12 +1230,23 @@ if not st.session_state.autenticado:
     st.markdown('</div>', unsafe_allow_html=True)
 
 else:
+    if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state:
+        ciclo_ini_db, ciclo_fin_db = cargar_ciclo_global()
+        st.session_state["ciclo_inicio"] = ciclo_ini_db
+        st.session_state["ciclo_fin"] = ciclo_fin_db
+
+    inicio_mes = st.session_state["ciclo_inicio"]
+    fin_mes = st.session_state["ciclo_fin"]
+    delta_dias = (fin_mes - inicio_mes).days + 1
+    fechas_periodo = [inicio_mes + timedelta(days=i) for i in range(delta_dias)]
+    dias_validos_periodo = {f.day for f in fechas_periodo}
+    nombre_mes_dinamico = f"{MESES_ES[fin_mes.month]} {fin_mes.year}"
+
     correo_google = st.session_state.user_email
     usuarios_autorizados = cargar_trabajadores()
     nombre_trabajador = st.session_state.nombre_usuario
     es_admin = st.session_state.get("rol_usuario", "trabajador") == "admin"
     lista_obras = cargar_obras(solo_activas=not es_admin)
-    hoja_usuario = obtener_hoja_trabajador(nombre_trabajador)
 
     if es_admin and st.session_state.get("fecha_admin_simulada") is not None:
         hoy = st.session_state["fecha_admin_simulada"]
@@ -1276,6 +1289,7 @@ else:
                                     encontrado = True
                                     break
                         if encontrado:
+                            _cargar_registros_auth.clear()
                             st.session_state.cambiando_password = False
                             st.rerun()
                         else:
@@ -1749,6 +1763,7 @@ else:
 
     # RUTA 3: VISTA DEL TRABAJADOR / PLANILLA DE REGISTRO
     else:
+        hoja_usuario = obtener_hoja_trabajador(nombre_trabajador)
         c_nav, c_gear = st.columns([88, 12])
 
         with c_nav:
