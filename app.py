@@ -404,28 +404,37 @@ div[data-testid="stPopoverBody"]:not(:has(.lista-meses-popover)) {
     color: var(--texto-principal) !important;
 }
 div[data-testid="stPopoverBody"]:has(.lista-meses-popover) {
-    width: 135px !important;
-    min-width: 135px !important;
-    max-width: 135px !important;
-    margin-top: 42px !important;
-    margin-left: 46px !important;
-    padding: 6px !important;
+    width: 115px !important;
+    min-width: 115px !important;
+    max-width: 115px !important;
+    margin-top: 38px !important;
+    margin-left: 56px !important;
+    padding: 4px !important;
     box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45) !important;
     background-color: var(--bg-tarjeta) !important;
     border: 1px solid var(--borde) !important;
     color: var(--texto-principal) !important;
     border-radius: 8px !important;
 }
+div[data-testid="stPopoverBody"]:has(.lista-meses-popover) [data-testid="stVerticalBlock"] {
+    gap: 2px !important;
+}
+div[data-testid="stPopoverBody"]:has(.lista-meses-popover) [data-testid="stElementContainer"] {
+    margin: 0 !important;
+}
 div[data-testid="stPopoverBody"]:has(.lista-meses-popover) button {
-    padding: 0.30rem 0.5rem !important;
-    min-height: 32px !important;
-    font-size: 0.82rem !important;
-    background-color: var(--bg-contenedor) !important;
-    border: 1px solid var(--borde) !important;
+    padding: 2px 8px !important;
+    min-height: 28px !important;
+    height: 28px !important;
+    font-size: 0.80rem !important;
+    background-color: transparent !important;
+    border: none !important;
+    border-radius: 5px !important;
     color: var(--texto-principal) !important;
 }
 div[data-testid="stPopoverBody"]:has(.lista-meses-popover) button:hover {
-    border-color: var(--color-acento) !important;
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: var(--color-acento) !important;
 }
 
 div[data-testid="stSegmentedControl"],
@@ -638,10 +647,10 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:first-ch
     min-width: 0 !important;
 }
 div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-child {
-    flex: 0 0 135px !important;
-    width: 135px !important;
-    max-width: 135px !important;
-    min-width: 120px !important;
+    flex: 0 0 115px !important;
+    width: 115px !important;
+    max-width: 115px !important;
+    min-width: 115px !important;
 }
 .titulo-resumen-mensual {
     font-size: 1.35rem !important;
@@ -661,12 +670,12 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="
     color: var(--texto-principal) !important;
     border-radius: 8px !important;
     font-weight: 600 !important;
-    font-size: 0.85rem !important;
-    padding: 0.35rem 0.65rem !important;
-    min-height: 36px !important;
-    width: 135px !important;
-    min-width: 135px !important;
-    max-width: 135px !important;
+    font-size: 0.82rem !important;
+    padding: 0.30rem 0.55rem !important;
+    min-height: 34px !important;
+    width: 115px !important;
+    min-width: 115px !important;
+    max-width: 115px !important;
 }
 </style>""", unsafe_allow_html=True)
 
@@ -2053,13 +2062,13 @@ else:
                 key="pills_navegacion"
             )
 
-            nueva_vista = "REGISTRO" if seleccion == etiqueta_mes else "RESUMEN"
-            if nueva_vista != st.session_state["vista_actual"]:
-                st.session_state["vista_actual"] = nueva_vista
-                if nueva_vista == "REGISTRO":
-                    st.session_state["dia_en_edicion"] = None
-                    st.session_state["mes_resumen_seleccionado"] = MESES_ES[fin_mes.month].capitalize()
-                st.rerun()
+            if seleccion is not None:
+                nueva_vista = "REGISTRO" if seleccion == etiqueta_mes else "RESUMEN"
+                if nueva_vista != st.session_state["vista_actual"]:
+                    st.session_state["vista_actual"] = nueva_vista
+                    if nueva_vista == "REGISTRO":
+                        st.session_state["dia_en_edicion"] = None
+                        st.session_state["mes_resumen_seleccionado"] = MESES_ES[fin_mes.month].capitalize()
 
         with c_gear:
             with st.popover("⚙"):
@@ -2605,20 +2614,18 @@ else:
             st.markdown("---")
 
             if REPORTLAB_DISPONIBLE:
-                pdf_bytes = generar_pdf_horas(
-                    nombre_trabajador,
-                    registros_vista,
-                    val_hn_str,
-                    val_hr_str,
-                    periodo_pdf
-                )
-                if pdf_bytes:
-                    nombre_archivo_pdf = f"Horas_{nombre_trabajador.replace(' ', '_')}_{mes_pdf_year}{mes_pdf_num:02d}.pdf"
+                nombre_archivo_pdf = f"Horas_{nombre_trabajador.replace(' ', '_')}_{mes_pdf_year}{mes_pdf_num:02d}.pdf"
 
-                    st.download_button(
-                        label="📄 DESCARGAR HORAS DEL MES EN PDF",
-                        data=pdf_bytes,
-                        file_name=nombre_archivo_pdf,
-                        mime="application/pdf",
-                        use_container_width=True
-                    )
+                st.download_button(
+                    label="📄 DESCARGAR HORAS DEL MES EN PDF",
+                    data=lambda: generar_pdf_horas(
+                        nombre_trabajador,
+                        registros_vista,
+                        val_hn_str,
+                        val_hr_str,
+                        periodo_pdf
+                    ) or b"",
+                    file_name=nombre_archivo_pdf,
+                    mime="application/pdf",
+                    use_container_width=True
+                )
