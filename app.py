@@ -1685,56 +1685,44 @@ else:
             nombres_todos = tuple(info["nombre"] for info in usuarios_autorizados.values())
             mapa_datos_personal = obtener_resumen_individual_optimizado(nombres_todos)
 
-            filas_html_personal = []
-            for correo_w, info_w in usuarios_autorizados.items():
-                nom = info_w["nombre"]
-                filas_rango = mapa_datos_personal.get(nom, [])
-                
-                dias_con_registro_set = set()
-                minutos_hn_total = 0
-                minutos_hr_total = 0
-
+            def _extraer_dias_y_horas(filas_rango):
+                dias_set = set()
+                min_hn = 0
+                min_hr = 0
                 for idx_r, r in enumerate(filas_rango):
-                    if any("TOTAL" in str(x).upper() for x in r): 
+                    if any("TOTAL" in str(x).upper() for x in r):
                         continue
-
                     txt_d = str(r[1]).strip() if len(r) > 1 else ""
                     num_dia = int(txt_d) if txt_d.isdigit() else None
-                    
                     if num_dia is None and idx_r < len(fechas_periodo):
                         num_dia = fechas_periodo[idx_r].day
-
                     if num_dia is not None:
                         ent_adm = str(r[2]).strip() if len(r) > 2 and str(r[2]).strip() not in ["None"] else ""
                         sal_adm = str(r[3]).strip() if len(r) > 3 and str(r[3]).strip() not in ["None"] else ""
                         obr_adm = str(r[6]).strip() if len(r) > 6 and str(r[6]).strip() not in ["None"] else ""
                         if ent_adm or sal_adm or obr_adm:
-                            clave = str(num_dia)
-                            dias_con_registro_set.add(clave)
-
+                            dias_set.add(str(num_dia))
                         if len(r) > 4:
-                            minutos_hn_total += extrae_minutos_texto(r[4])
+                            min_hn += extrae_minutos_texto(r[4])
                         if len(r) > 5:
-                            minutos_hr_total += extrae_minutos_texto(r[5])
+                            min_hr += extrae_minutos_texto(r[5])
+                return dias_set, min_hn, min_hr
 
-                faltan = 0
-                for idx_f, f in enumerate(fechas_periodo):
-                    if f > hoy: 
-                        continue
-                    
-                    if (f.weekday() == 6) or (f.strftime("%Y-%m-%d") in FERIADOS):
-                        continue
-                    
-                    clave_dia_esperado = str(f.day)
-                    tiene_datos = clave_dia_esperado in dias_con_registro_set
-                    
-                    if f.weekday() == 5 and f < hoy:
-                        lunes_despues = f + timedelta(days=2)
-                        if hoy >= lunes_despues and not tiene_datos:
-                            continue
-                    
-                    if not tiene_datos:
-                        faltan += 1
+            nombre_referencia = next(
+                (info["nombre"] for info in usuarios_autorizados.values() if "manuel" in info["nombre"].lower()),
+                nombre_trabajador
+            )
+            dias_referencia, _, _ = _extraer_dias_y_horas(mapa_datos_personal.get(nombre_referencia, []))
+            st.caption(f"Referencia: {len(dias_referencia)} días anotados por {nombre_referencia}.")
+
+            filas_html_personal = []
+            for correo_w, info_w in usuarios_autorizados.items():
+                nom = info_w["nombre"]
+                dias_con_registro_set, minutos_hn_total, minutos_hr_total = _extraer_dias_y_horas(
+                    mapa_datos_personal.get(nom, [])
+                )
+
+                faltan = len(dias_referencia - dias_con_registro_set)
 
                 if faltan == 0:
                     badge = '<span style="color: #4ade80; font-weight: 700;">Al día ✔</span>'
