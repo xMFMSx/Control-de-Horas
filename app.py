@@ -8,6 +8,7 @@ import hashlib
 from datetime import datetime, date, time, timedelta
 import time as time_lib
 import urllib.parse
+import json
 from io import BytesIO
 import os
 
@@ -710,6 +711,45 @@ def guardar_ciclo_global(f_inicio: date, f_fin: date):
     ], value_input_option="RAW")
     cargar_ciclo_global.clear()
 
+@st.cache_data(ttl=600, show_spinner=False)
+def cargar_intercambios_dias():
+    try:
+        libro = conectar_libro()
+        hoja_cfg = libro.worksheet("CONFIGURACION")
+        registros = hoja_cfg.get_all_values()
+        for fila in registros:
+            if len(fila) >= 2 and str(fila[0]).strip().upper() == "INTERCAMBIOS_DIAS":
+                raw = str(fila[1]).strip()
+                if raw:
+                    data = json.loads(raw)
+                    if isinstance(data, dict):
+                        return {str(k): str(v) for k, v in data.items()}
+    except Exception:
+        pass
+    return {}
+
+def guardar_intercambios_dias(mapa_intercambios: dict):
+    libro = conectar_libro()
+    try:
+        hoja_cfg = libro.worksheet("CONFIGURACION")
+    except gspread.exceptions.WorksheetNotFound:
+        hoja_cfg = libro.add_worksheet(title="CONFIGURACION", rows=10, cols=4)
+        hoja_cfg.update("A1:B1", [["CLAVE", "VALOR"]], value_input_option="RAW")
+
+    registros = hoja_cfg.get_all_values()
+    fila_objetivo = None
+    for idx, fila in enumerate(registros, start=1):
+        if len(fila) >= 1 and str(fila[0]).strip().upper() == "INTERCAMBIOS_DIAS":
+            fila_objetivo = idx
+            break
+
+    valor_json = json.dumps(mapa_intercambios, ensure_ascii=False)
+    if fila_objetivo is not None:
+        hoja_cfg.update(f"A{fila_objetivo}:B{fila_objetivo}", [["INTERCAMBIOS_DIAS", valor_json]], value_input_option="RAW")
+    else:
+        hoja_cfg.append_row(["INTERCAMBIOS_DIAS", valor_json], value_input_option="RAW")
+    cargar_intercambios_dias.clear()
+
 def obtener_hoja_trabajador_directa(libro, nombre_trabajador):
     nom = nombre_trabajador.strip()
     try:
@@ -1247,6 +1287,8 @@ else:
     nombre_trabajador = st.session_state.nombre_usuario
     es_admin = st.session_state.get("rol_usuario", "trabajador") == "admin"
     lista_obras = cargar_obras(solo_activas=not es_admin)
+    intercambios_dias = cargar_intercambios_dias()
+    inverso_intercambios = {v: k for k, v in intercambios_dias.items()}
 
     if es_admin and st.session_state.get("fecha_admin_simulada") is not None:
         hoy = st.session_state["fecha_admin_simulada"]
@@ -1664,6 +1706,49 @@ else:
                             else:
                                 st.rerun()
 
+        with st.expander("🔁 Intercambio de Días de Trabajo"):
+            st.caption("Ejemplo: si trabajan el sábado para reemplazar un lunes libre, las horas ingresadas ese sábado se anotarán en la fila del lunes en Google Sheets.")
+            c_int1, c_int2 = st.columns(2)
+            with c_int1:
+                dia_trab_reemp = st.date_input("Día que se trabaja (reemplazo)", value=hoy, key="int_dia_trab")
+            with c_int2:
+                dia_libre_reemp = st.date_input("Día libre que reemplaza", value=hoy, key="int_dia_libre")
+
+            if st.button("💾 Guardar Intercambio de Días", use_container_width=True, key="btn_guardar_intercambio"):
+                if dia_trab_reemp == dia_libre_reemp:
+                    st.warning("⚠️ El día trabajado y el día libre no pueden ser el mismo.")
+                else:
+                    try:
+                        mapa_actual = dict(intercambios_dias)
+                        mapa_actual[dia_trab_reemp.strftime("%Y-%m-%d")] = dia_libre_reemp.strftime("%Y-%m-%d")
+                        guardar_intercambios_dias(mapa_actual)
+                        st.success("¡Intercambio guardado para todo el personal!")
+                        st.rerun()
+                    except Exception as err_int:
+                        st.error(f"Error al guardar intercambio: {err_int}")
+
+            if intercambios_dias:
+                st.markdown("---")
+                st.markdown("**Intercambios activos:**")
+                for f_trab_iso, f_lib_iso in sorted(intercambios_dias.items()):
+                    c_i1, c_i2 = st.columns([82, 18])
+                    with c_i1:
+                        try:
+                            dt_t = datetime.strptime(f_trab_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+                            dt_l = datetime.strptime(f_lib_iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+                            st.write(f"• **{dt_t}** reemplaza al **{dt_l}**")
+                        except Exception:
+                            st.write(f"• **{f_trab_iso}** reemplaza al **{f_lib_iso}**")
+                    with c_i2:
+                        if st.button("🗑️", key=f"del_int_{f_trab_iso}", use_container_width=True):
+                            try:
+                                mapa_actual = dict(intercambios_dias)
+                                mapa_actual.pop(f_trab_iso, None)
+                                guardar_intercambios_dias(mapa_actual)
+                                st.rerun()
+                            except Exception as err_del_int:
+                                st.error(f"Error: {err_del_int}")
+
         with st.expander("👥 Resumen General del Personal"):
             txt_toggle_opc = "🙈 Ocultar Horas" if st.session_state["mostrar_horas_admin"] else "👁️ Ver Horas"
             
@@ -1715,8 +1800,39 @@ else:
             dias_referencia, _, _ = _extraer_dias_y_horas(mapa_datos_personal.get(nombre_referencia, []))
             st.caption(f"Referencia: {len(dias_referencia)} días anotados por {nombre_referencia}.")
 
+            import unicodedata
+
+            def _norm_nombre_orden(txt):
+                s = unicodedata.normalize("NFKD", str(txt).strip().upper())
+                return "".join(c for c in s if not unicodedata.combining(c))
+
+            ORDEN_PERSONAL = [
+                "MANUEL MORALES",
+                "PABLO ALBORNOZ",
+                "GONZALO YAÑEZ",
+                "LUIS ROJAS",
+                "CARLOS JORQUERA",
+                "JOSE MERLO",
+                "JOSE MUÑOZ",
+                "GUILLERMO MUÑOZ",
+                "ROBINSON JARA",
+                "ANNGELBETH REYES",
+                "ALBERTO SILVA",
+                "EDERSON FLORES",
+                "MARCOS MOGOLLON",
+            ]
+            indice_orden_personal = {_norm_nombre_orden(n): i for i, n in enumerate(ORDEN_PERSONAL)}
+
+            usuarios_ordenados = sorted(
+                usuarios_autorizados.items(),
+                key=lambda item: (
+                    indice_orden_personal.get(_norm_nombre_orden(item[1]["nombre"]), len(ORDEN_PERSONAL)),
+                    _norm_nombre_orden(item[1]["nombre"]),
+                ),
+            )
+
             filas_html_personal = []
-            for correo_w, info_w in usuarios_autorizados.items():
+            for correo_w, info_w in usuarios_ordenados:
                 nom = info_w["nombre"]
                 dias_con_registro_set, minutos_hn_total, minutos_hr_total = _extraer_dias_y_horas(
                     mapa_datos_personal.get(nom, [])
@@ -1746,8 +1862,6 @@ else:
             encabezado_derecho = "ESTADO DE REGISTRO & HORAS" if st.session_state["mostrar_horas_admin"] else "ESTADO DE REGISTRO"
             tabla_html = f'<div style="width:100%; border:1px solid var(--borde); border-radius:8px; overflow:hidden; margin-top:6px; box-sizing:border-box;"><div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background-color:var(--bg-encabezado); border-bottom:1px solid var(--borde); font-size:0.72rem; font-weight:700; color:var(--texto-secundario);"><div>TRABAJADOR</div><div>{encabezado_derecho}</div></div>{filas_unidas}</div>'
             st.markdown(tabla_html, unsafe_allow_html=True)
-
-        st.stop()
 
     # RUTA 3: VISTA DEL TRABAJADOR / PLANILLA DE REGISTRO
     else:
@@ -1920,7 +2034,10 @@ else:
                 if es_domingo_o_feriado and f < hoy:
                     continue
 
-                if f.weekday() == 5 and f < hoy:
+                if fecha_iso in inverso_intercambios:
+                    continue
+
+                if f.weekday() == 5 and f < hoy and fecha_iso not in intercambios_dias:
                     lunes_despues = f + timedelta(days=2)
                     if hoy >= lunes_despues:
                         guardado_sab = dict_por_dia.get(clave_f, {})
@@ -1950,10 +2067,26 @@ else:
                     else:
                         col_dia_num = dia_base
 
+                    fecha_reemplazo_iso = intercambios_dias.get(fecha_iso)
+                    fecha_reemplazo_obj = None
+                    if fecha_reemplazo_iso:
+                        try:
+                            fecha_reemplazo_obj = datetime.strptime(fecha_reemplazo_iso, "%Y-%m-%d").date()
+                        except Exception:
+                            fecha_reemplazo_obj = None
+
                     aviso = " :violet[(FERIADO)]" if es_festivo else ""
+                    if fecha_reemplazo_obj:
+                        aviso += f" :green[(PAGA {fecha_reemplazo_obj.strftime('%d/%m')})]"
                     label = f"⚪ {col_dia_num}{aviso}"
 
                     with st.expander(label):
+                        if fecha_reemplazo_obj:
+                            st.info(
+                                f"ℹ️ Este día reemplaza al **{DIAS_MAP[fecha_reemplazo_obj.weekday()].title()} "
+                                f"{fecha_reemplazo_obj.strftime('%d/%m/%Y')}**. "
+                                f"Tu horario se anotará en ese día en Google Sheets."
+                            )
                         with st.form(key=f"form_dia_{idx_f}_{num_dia}"):
                             c_ent, c_sal = st.columns(2)
                             with c_ent:
@@ -1976,19 +2109,36 @@ else:
                                     st.warning("⚠️ Debes ingresar Entrada y Salida para las obras normales.")
                                 else:
                                     try:
-                                        fila_n = fila_segun_dia(num_dia)
                                         obra_nombre_completo = str(inp_ob).strip()
-                                        
-                                        if es_especial:
-                                            hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["-", "-"]], value_input_option="RAW")
-                                            hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="RAW")
-                                        else:
-                                            ent_str = inp_ent.strftime("%H:%M")
-                                            sal_str = inp_sal.strftime("%H:%M")
-                                            hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
-                                            hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
+                                        if fecha_reemplazo_obj:
+                                            fila_orig = 2 + idx_f
+                                            hoja_usuario.update(f"C{fila_orig}:D{fila_orig}", [["-", "-"]], value_input_option="RAW")
+                                            hoja_usuario.update(f"G{fila_orig}", [[f"PAGA {fecha_reemplazo_obj.strftime('%d/%m')}"]], value_input_option="RAW")
 
-                                        actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_nombre_completo, fin_mes.month)
+                                            idx_dest = next((i_p for i_p, f_p in enumerate(fechas_periodo) if f_p == fecha_reemplazo_obj), None)
+                                            fila_dest = (2 + idx_dest) if idx_dest is not None else fila_segun_dia(fecha_reemplazo_obj.day)
+                                            if es_especial:
+                                                hoja_usuario.update(f"C{fila_dest}:D{fila_dest}", [["-", "-"]], value_input_option="RAW")
+                                                hoja_usuario.update(f"G{fila_dest}", [[obra_nombre_completo]], value_input_option="RAW")
+                                            else:
+                                                ent_str = inp_ent.strftime("%H:%M")
+                                                sal_str = inp_sal.strftime("%H:%M")
+                                                hoja_usuario.update(f"C{fila_dest}:D{fila_dest}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
+                                                hoja_usuario.update(f"G{fila_dest}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
+
+                                            actualizar_celda_mes_resumen(nombre_trabajador, fecha_reemplazo_obj.day, obra_nombre_completo, fecha_reemplazo_obj.month)
+                                        else:
+                                            fila_n = fila_segun_dia(num_dia)
+                                            if es_especial:
+                                                hoja_usuario.update(f"C{fila_n}:D{fila_n}", [["-", "-"]], value_input_option="RAW")
+                                                hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="RAW")
+                                            else:
+                                                ent_str = inp_ent.strftime("%H:%M")
+                                                sal_str = inp_sal.strftime("%H:%M")
+                                                hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
+                                                hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
+
+                                            actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_nombre_completo, fin_mes.month)
 
                                         if "filas_planilla" in st.session_state:
                                             del st.session_state["filas_planilla"]
