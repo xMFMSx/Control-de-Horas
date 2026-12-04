@@ -599,6 +599,33 @@ div[data-testid="stForm"] label p {
     color: var(--texto-secundario) !important;
     font-weight: 600 !important;
 }
+
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    margin-bottom: 0.6rem !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:first-child {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-child {
+    flex: 0 0 135px !important;
+    width: 135px !important;
+    max-width: 135px !important;
+    min-width: 120px !important;
+}
+.titulo-resumen-mensual {
+    font-size: 1.35rem !important;
+    font-weight: 700 !important;
+    color: var(--texto-principal) !important;
+    letter-spacing: 0.02em !important;
+    white-space: nowrap !important;
+}
 </style>""", unsafe_allow_html=True)
 
 SECRET_KEY = "control_de_horas_firmado_token_2026"
@@ -732,9 +759,9 @@ def listar_meses_respaldados_drive(mes_actual_nombre: str, year_actual: int, mes
             })
 
         respaldos.sort(key=lambda x: x["_sort"], reverse=True)
-        return respaldos[:3]
-    except Exception:
-        return []
+        return respaldos[:3], None
+    except Exception as e:
+        return [], str(e)
 
 @st.cache_data(ttl=600, show_spinner=False)
 def cargar_datos_mes_respaldado(file_id: str, nombre_trabajador: str):
@@ -2247,7 +2274,7 @@ else:
         # VISTA B: RESUMEN MENSUAL
         elif st.session_state["vista_actual"] == "RESUMEN":
             mes_actual_label = MESES_ES[fin_mes.month].capitalize()
-            respaldos_drive = listar_meses_respaldados_drive(
+            respaldos_drive, error_drive = listar_meses_respaldados_drive(
                 MESES_ES[fin_mes.month], fin_mes.year, fin_mes.month
             )
             mapa_respaldos = {r["label"]: r for r in respaldos_drive}
@@ -2262,7 +2289,7 @@ else:
 
             c_tit_res, c_sel_mes = st.columns([70, 30])
             with c_tit_res:
-                st.subheader("RESUMEN MENSUAL")
+                st.markdown('<div class="titulo-resumen-mensual">RESUMEN MENSUAL</div>', unsafe_allow_html=True)
             with c_sel_mes:
                 mes_seleccionado = st.selectbox(
                     "Mes",
@@ -2270,6 +2297,9 @@ else:
                     key="mes_resumen_seleccionado",
                     label_visibility="collapsed",
                 )
+
+            if error_drive and es_admin:
+                st.caption(f"⚠️ Drive: {error_drive}")
 
             es_solo_lectura = mes_seleccionado != mes_actual_label
 
