@@ -394,7 +394,7 @@ div[data-testid="stHorizontalBlock"]:has([data-testid="stPopover"]) [data-testid
     justify-content: center !important;
 }
 
-div[data-testid="stPopoverBody"]:not(:has(.lista-meses-popover)) {
+div[data-testid="stPopoverBody"] {
     right: 0px !important;
     left: auto !important;
     transform: translateY(50px) !important;
@@ -402,40 +402,6 @@ div[data-testid="stPopoverBody"]:not(:has(.lista-meses-popover)) {
     background-color: var(--bg-tarjeta) !important;
     border: 1px solid var(--borde) !important;
     color: var(--texto-principal) !important;
-}
-div[data-testid="stPopoverBody"]:has(.lista-meses-popover) {
-    width: 128px !important;
-    min-width: 128px !important;
-    max-width: 128px !important;
-    box-sizing: border-box !important;
-    margin-top: 38px !important;
-    margin-left: 84px !important;
-    padding: 4px !important;
-    box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.45) !important;
-    background-color: var(--bg-tarjeta) !important;
-    border: 1px solid var(--borde) !important;
-    color: var(--texto-principal) !important;
-    border-radius: 8px !important;
-}
-div[data-testid="stPopoverBody"]:has(.lista-meses-popover) [data-testid="stVerticalBlock"] {
-    gap: 2px !important;
-}
-div[data-testid="stPopoverBody"]:has(.lista-meses-popover) [data-testid="stElementContainer"] {
-    margin: 0 !important;
-}
-div[data-testid="stPopoverBody"]:has(.lista-meses-popover) button {
-    padding: 2px 8px !important;
-    min-height: 28px !important;
-    height: 28px !important;
-    font-size: 0.80rem !important;
-    background-color: transparent !important;
-    border: none !important;
-    border-radius: 5px !important;
-    color: var(--texto-principal) !important;
-}
-div[data-testid="stPopoverBody"]:has(.lista-meses-popover) button:hover {
-    background-color: rgba(255, 255, 255, 0.08) !important;
-    color: var(--color-acento) !important;
 }
 
 div[data-testid="stSegmentedControl"],
@@ -644,6 +610,7 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) {
     margin-bottom: 0.6rem !important;
     padding-right: 0 !important;
     margin-right: 0 !important;
+    overflow: visible !important;
 }
 div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:first-child {
     flex: 1 1 auto !important;
@@ -655,8 +622,8 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     max-width: 128px !important;
     min-width: 128px !important;
     padding: 0 !important;
-    display: flex !important;
-    justify-content: flex-end !important;
+    position: relative !important;
+    overflow: visible !important;
 }
 .titulo-resumen-mensual {
     font-size: 1.35rem !important;
@@ -665,12 +632,12 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     letter-spacing: 0.02em !important;
     white-space: nowrap !important;
 }
-div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="stPopover"] {
-    display: flex !important;
-    justify-content: flex-end !important;
-    width: 128px !important;
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-child > div[data-testid="stVerticalBlock"] {
+    position: relative !important;
+    gap: 0 !important;
+    overflow: visible !important;
 }
-div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="stPopover"] > button {
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-child button[kind="secondary"] {
     background-color: var(--bg-contenedor) !important;
     border: 1px solid var(--borde) !important;
     color: var(--texto-principal) !important;
@@ -679,10 +646,48 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) [data-testid="
     font-size: 0.82rem !important;
     padding: 0.30rem 0.55rem !important;
     min-height: 34px !important;
+    height: 34px !important;
     width: 128px !important;
     min-width: 128px !important;
     max-width: 128px !important;
     box-sizing: border-box !important;
+}
+div[data-testid="stVerticalBlock"]:has(> div .lista-meses-anclada) {
+    position: absolute !important;
+    top: 38px !important;
+    right: 0 !important;
+    left: 0 !important;
+    width: 128px !important;
+    min-width: 128px !important;
+    max-width: 128px !important;
+    box-sizing: border-box !important;
+    z-index: 9999 !important;
+    background-color: var(--bg-tarjeta) !important;
+    border: 1px solid var(--borde) !important;
+    border-radius: 8px !important;
+    padding: 4px !important;
+    gap: 2px !important;
+    box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.55) !important;
+}
+div[data-testid="stVerticalBlock"]:has(> div .lista-meses-anclada) [data-testid="stElementContainer"] {
+    margin: 0 !important;
+}
+div[data-testid="stVerticalBlock"]:has(> div .lista-meses-anclada) button {
+    padding: 2px 8px !important;
+    min-height: 28px !important;
+    height: 28px !important;
+    font-size: 0.80rem !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    background-color: transparent !important;
+    border: none !important;
+    border-radius: 5px !important;
+    color: var(--texto-principal) !important;
+}
+div[data-testid="stVerticalBlock"]:has(> div .lista-meses-anclada) button:hover {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: var(--color-acento) !important;
 }
 </style>""", unsafe_allow_html=True)
 
@@ -2076,6 +2081,7 @@ else:
                     if nueva_vista == "REGISTRO":
                         st.session_state["dia_en_edicion"] = None
                         st.session_state["mes_resumen_seleccionado"] = MESES_ES[fin_mes.month].capitalize()
+                        st.session_state["menu_mes_abierto"] = False
 
         with c_gear:
             with st.popover("⚙"):
@@ -2348,6 +2354,7 @@ else:
             if st.session_state.get("_ultimo_trabajador_resumen") != nombre_trabajador:
                 st.session_state["_ultimo_trabajador_resumen"] = nombre_trabajador
                 st.session_state["mes_resumen_seleccionado"] = mes_actual_label
+                st.session_state["menu_mes_abierto"] = False
 
             if st.session_state.get("mes_resumen_seleccionado") not in opciones_meses:
                 st.session_state["mes_resumen_seleccionado"] = mes_actual_label
@@ -2357,13 +2364,20 @@ else:
                 st.markdown('<div class="titulo-resumen-mensual">RESUMEN MENSUAL</div>', unsafe_allow_html=True)
             with c_sel_mes:
                 mes_seleccionado = st.session_state.get("mes_resumen_seleccionado", mes_actual_label)
-                opciones_desplegable = [m for m in opciones_meses if m != mes_seleccionado]
-                with st.popover(f"{mes_seleccionado}", key=f"pop_mes_{mes_seleccionado}"):
-                    st.markdown('<div class="lista-meses-popover"></div>', unsafe_allow_html=True)
-                    for opc_mes in opciones_desplegable:
-                        if st.button(opc_mes, key=f"btn_mes_res_{opc_mes}", use_container_width=True):
-                            st.session_state["mes_resumen_seleccionado"] = opc_mes
-                            st.rerun()
+                menu_abierto = st.session_state.get("menu_mes_abierto", False)
+                flecha_mes = "▲" if menu_abierto else "▼"
+                if st.button(f"{mes_seleccionado} {flecha_mes}", key="btn_toggle_mes_res", use_container_width=True):
+                    st.session_state["menu_mes_abierto"] = not menu_abierto
+                    st.rerun()
+                if st.session_state.get("menu_mes_abierto", False):
+                    opciones_desplegable = [m for m in opciones_meses if m != mes_seleccionado]
+                    with st.container():
+                        st.markdown('<div class="lista-meses-anclada"></div>', unsafe_allow_html=True)
+                        for opc_mes in opciones_desplegable:
+                            if st.button(opc_mes, key=f"btn_mes_res_{opc_mes}", use_container_width=True):
+                                st.session_state["mes_resumen_seleccionado"] = opc_mes
+                                st.session_state["menu_mes_abierto"] = False
+                                st.rerun()
 
             if error_drive and es_admin:
                 st.caption(f"⚠️ Drive: {error_drive}")
