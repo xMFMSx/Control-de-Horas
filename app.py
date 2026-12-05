@@ -654,7 +654,7 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
 }
 .st-key-lista_meses_anclada {
     position: absolute !important;
-    top: 38px !important;
+    top: 36px !important;
     right: 0 !important;
     left: 0 !important;
     width: 128px !important;
@@ -672,7 +672,7 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
 .st-key-lista_meses_anclada [data-testid="stElementContainer"] {
     margin: 0 !important;
 }
-.st-key-lista_meses_anclada button {
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) .st-key-lista_meses_anclada button[kind="secondary"] {
     padding: 2px 8px !important;
     min-height: 28px !important;
     height: 28px !important;
@@ -684,8 +684,9 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     border: none !important;
     border-radius: 5px !important;
     color: var(--texto-principal) !important;
+    box-shadow: none !important;
 }
-.st-key-lista_meses_anclada button:hover {
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) .st-key-lista_meses_anclada button[kind="secondary"]:hover {
     background-color: rgba(255, 255, 255, 0.08) !important;
     color: var(--color-acento) !important;
 }
@@ -847,43 +848,52 @@ def cargar_datos_mes_respaldado(file_id: str, nombre_trabajador: str):
 # ==========================================================
 # PERSISTENCIA GLOBAL DEL CICLO EN GOOGLE SHEETS
 # ==========================================================
-@st.cache_data(ttl=600, show_spinner=False)
-def cargar_ciclo_global():
+@st.cache_data(ttl=1800, show_spinner=False)
+def _leer_configuracion_sheets():
     default_ini = date(2026, 12, 1)
     default_fin = date(2026, 12, 31)
     try:
         libro = conectar_libro()
         try:
-            hoja_cfg = libro.worksheet("CONFIGURACION")
-        except gspread.exceptions.WorksheetNotFound:
-            hoja_cfg = libro.add_worksheet(title="CONFIGURACION", rows=10, cols=4)
-            hoja_cfg.update("A1:B3", [
-                ["CLAVE", "VALOR"],
-                ["CICLO_INICIO", default_ini.strftime("%Y-%m-%d")],
-                ["CICLO_FIN", default_fin.strftime("%Y-%m-%d")]
-            ], value_input_option="RAW")
-            return default_ini, default_fin
-
-        registros = hoja_cfg.get_all_values()
-        ini_val, fin_val = None, None
-        for fila in registros:
-            if len(fila) >= 2:
-                clave = str(fila[0]).strip().upper()
-                valor = str(fila[1]).strip()
-                if clave == "CICLO_INICIO":
-                    try:
-                        ini_val = datetime.strptime(valor, "%Y-%m-%d").date()
-                    except Exception:
-                        pass
-                elif clave == "CICLO_FIN":
-                    try:
-                        fin_val = datetime.strptime(valor, "%Y-%m-%d").date()
-                    except Exception:
-                        pass
-        if ini_val and fin_val:
-            return ini_val, fin_val
+            resp = libro.values_get("CONFIGURACION!A1:B20")
+            return resp.get("values", [])
+        except Exception:
+            try:
+                hoja_cfg = libro.worksheet("CONFIGURACION")
+                return hoja_cfg.get_all_values()
+            except gspread.exceptions.WorksheetNotFound:
+                hoja_cfg = libro.add_worksheet(title="CONFIGURACION", rows=10, cols=4)
+                filas_init = [
+                    ["CLAVE", "VALOR"],
+                    ["CICLO_INICIO", default_ini.strftime("%Y-%m-%d")],
+                    ["CICLO_FIN", default_fin.strftime("%Y-%m-%d")]
+                ]
+                hoja_cfg.update("A1:B3", filas_init, value_input_option="RAW")
+                return filas_init
     except Exception:
-        pass
+        return []
+
+def cargar_ciclo_global():
+    default_ini = date(2026, 12, 1)
+    default_fin = date(2026, 12, 31)
+    registros = _leer_configuracion_sheets()
+    ini_val, fin_val = None, None
+    for fila in registros:
+        if len(fila) >= 2:
+            clave = str(fila[0]).strip().upper()
+            valor = str(fila[1]).strip()
+            if clave == "CICLO_INICIO":
+                try:
+                    ini_val = datetime.strptime(valor, "%Y-%m-%d").date()
+                except Exception:
+                    pass
+            elif clave == "CICLO_FIN":
+                try:
+                    fin_val = datetime.strptime(valor, "%Y-%m-%d").date()
+                except Exception:
+                    pass
+    if ini_val and fin_val:
+        return ini_val, fin_val
     return default_ini, default_fin
 
 def guardar_ciclo_global(f_inicio: date, f_fin: date):
@@ -898,14 +908,11 @@ def guardar_ciclo_global(f_inicio: date, f_fin: date):
         ["CICLO_INICIO", f_inicio.strftime("%Y-%m-%d")],
         ["CICLO_FIN", f_fin.strftime("%Y-%m-%d")]
     ], value_input_option="RAW")
-    cargar_ciclo_global.clear()
+    _leer_configuracion_sheets.clear()
 
-@st.cache_data(ttl=600, show_spinner=False)
 def cargar_intercambios_dias():
     try:
-        libro = conectar_libro()
-        hoja_cfg = libro.worksheet("CONFIGURACION")
-        registros = hoja_cfg.get_all_values()
+        registros = _leer_configuracion_sheets()
         for fila in registros:
             if len(fila) >= 2 and str(fila[0]).strip().upper() == "INTERCAMBIOS_DIAS":
                 raw = str(fila[1]).strip()
@@ -937,7 +944,7 @@ def guardar_intercambios_dias(mapa_intercambios: dict):
         hoja_cfg.update(f"A{fila_objetivo}:B{fila_objetivo}", [["INTERCAMBIOS_DIAS", valor_json]], value_input_option="RAW")
     else:
         hoja_cfg.append_row(["INTERCAMBIOS_DIAS", valor_json], value_input_option="RAW")
-    cargar_intercambios_dias.clear()
+    _leer_configuracion_sheets.clear()
 
 def obtener_hoja_trabajador_directa(libro, nombre_trabajador):
     nom = nombre_trabajador.strip()
@@ -963,12 +970,15 @@ def obtener_hoja_trabajador(nombre_trabajador: str):
     st.session_state[clave] = hoja
     return hoja
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def cargar_trabajadores():
     try:
         libro = conectar_libro()
-        hoja_t = libro.worksheet("TRABAJADORES")
-        filas = hoja_t.get_all_values()[1:]
+        try:
+            filas = libro.values_get("TRABAJADORES!A2:D100").get("values", [])
+        except Exception:
+            hoja_t = libro.worksheet("TRABAJADORES")
+            filas = hoja_t.get_all_values()[1:]
         usuarios = {}
         for r in filas:
             if len(r) >= 2 and r[0].strip() and r[1].strip():
@@ -984,7 +994,7 @@ def cargar_trabajadores():
 # ==========================================================
 # GESTIÓN DE OBRAS: LISTA COMPLETA + GUARDADO BATCH SIN [429]
 # ==========================================================
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def _leer_obras_desde_sheets():
     default_obras = [
         {"fila_idx": 2, "codigo": "1", "nombre": "Lote 1", "activa": True},
@@ -993,8 +1003,12 @@ def _leer_obras_desde_sheets():
         {"fila_idx": 5, "codigo": "4", "nombre": "Montessori", "activa": True},
     ]
     try:
-        hoja_o = obtener_hoja_cacheada("OBRAS")
-        todas = hoja_o.get_all_values()
+        libro = conectar_libro()
+        try:
+            todas = libro.values_get("OBRAS!A1:C100").get("values", [])
+        except Exception:
+            hoja_o = obtener_hoja_cacheada("OBRAS")
+            todas = hoja_o.get_all_values()
         if len(todas) <= 1:
             return default_obras
 
@@ -2093,7 +2107,7 @@ else:
                 if st.button("🔄 Actualizar Mis Horas", use_container_width=True):
                     if "filas_planilla" in st.session_state:
                         del st.session_state["filas_planilla"]
-                    cargar_ciclo_global.clear()
+                    _leer_configuracion_sheets.clear()
                     obtener_detalle_obras(forzar_recarga=True)
                     obtener_resumen_individual_optimizado.clear()
                     listar_meses_respaldados_drive.clear()
