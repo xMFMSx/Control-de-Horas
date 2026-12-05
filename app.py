@@ -637,7 +637,7 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     gap: 0 !important;
     overflow: visible !important;
 }
-div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-child button[kind="secondary"] {
+div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-child > div[data-testid="stVerticalBlock"] > div[data-testid="stElementContainer"]:first-child button {
     background-color: var(--bg-contenedor) !important;
     border: 1px solid var(--borde) !important;
     color: var(--texto-principal) !important;
@@ -661,32 +661,38 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     min-width: 128px !important;
     max-width: 128px !important;
     box-sizing: border-box !important;
+    overflow: hidden !important;
     z-index: 9999 !important;
     background-color: var(--bg-tarjeta) !important;
     border: 1px solid var(--borde) !important;
     border-radius: 8px !important;
-    padding: 4px !important;
-    gap: 2px !important;
+    padding: 4px 0 !important;
+    gap: 0 !important;
     box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.55) !important;
 }
-.st-key-lista_meses_anclada [data-testid="stElementContainer"] {
+.st-key-lista_meses_anclada [data-testid="stElementContainer"],
+.st-key-lista_meses_anclada [data-testid="stButton"] {
     margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
 }
-div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) .st-key-lista_meses_anclada button[kind="secondary"] {
+.st-key-lista_meses_anclada button,
+.st-key-lista_meses_anclada [data-testid="stBaseButton-secondary"] {
     padding: 2px 8px !important;
-    min-height: 28px !important;
-    height: 28px !important;
+    min-height: 30px !important;
+    height: 30px !important;
     font-size: 0.80rem !important;
     width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
     background-color: transparent !important;
     border: none !important;
-    border-radius: 5px !important;
+    border-radius: 0 !important;
     color: var(--texto-principal) !important;
     box-shadow: none !important;
 }
-div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) .st-key-lista_meses_anclada button[kind="secondary"]:hover {
+.st-key-lista_meses_anclada button:hover,
+.st-key-lista_meses_anclada [data-testid="stBaseButton-secondary"]:hover {
     background-color: rgba(255, 255, 255, 0.08) !important;
     color: var(--color-acento) !important;
 }
