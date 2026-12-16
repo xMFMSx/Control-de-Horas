@@ -2860,7 +2860,7 @@ else:
                     
                     if es_festivo or w_day == 6:
                         clase_extra = "fila-festivo"
-                        dia_txt = f"{d} (F)" if es_festivo else str(d)
+                        dia_txt = str(d)
                     elif w_day == 5:
                         clase_extra = "fila-sabado"
                         dia_txt = str(d)
