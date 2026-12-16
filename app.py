@@ -120,13 +120,18 @@ def normalizar_hora_salida_24(valor_texto: str):
     s = str(valor_texto).strip()
     if not s:
         return None
-    if s in ("24", "24:0", "24:00", "24:00:00"):
+    if s in ("24", "24:0", "24:00", "24:00:00", "2400"):
         return "24:00"
-    m = re.match(r"^(\d{1,2}):(\d{2})$", s)
-    if not m:
-        return None
-    hh = int(m.group(1))
-    mm = int(m.group(2))
+    if re.match(r"^\d{3,4}$", s):
+        s_pad = s.zfill(4)
+        hh = int(s_pad[:2])
+        mm = int(s_pad[2:])
+    else:
+        m = re.match(r"^(\d{1,2}):(\d{2})(?::\d{2})?$", s)
+        if not m:
+            return None
+        hh = int(m.group(1))
+        mm = int(m.group(2))
     if hh == 24 and mm == 0:
         return "24:00"
     if 0 <= hh <= 23 and 0 <= mm <= 59:
@@ -142,6 +147,17 @@ def aplicar_filtro_numerico_hora_salida():
             if (!doc || doc.defaultView.__filtroHora24Activo) return;
             doc.defaultView.__filtroHora24Activo = true;
 
+            const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
+                window.HTMLInputElement.prototype, "value"
+            ).set;
+
+            function esInputSalida(target) {
+                if (!target || target.tagName !== "INPUT") return false;
+                const ph = (target.getAttribute("placeholder") || "").toLowerCase();
+                const ariaLabel = (target.getAttribute("aria-label") || "").toLowerCase();
+                return ph === "hh:mm" || ariaLabel === "salida";
+            }
+
             function limpiarValorHora(val) {
                 let limpio = val.replace(/[^0-9:]/g, "");
                 const partes = limpio.split(":");
@@ -154,36 +170,35 @@ def aplicar_filtro_numerico_hora_salida():
                 return limpio;
             }
 
+            doc.addEventListener("focusin", function(e) {
+                if (esInputSalida(e.target)) {
+                    e.target.setAttribute("inputmode", "numeric");
+                    e.target.setAttribute("pattern", "[0-9:]*");
+                }
+            }, true);
+
             doc.addEventListener("input", function(e) {
                 const target = e.target;
-                if (!target || target.tagName !== "INPUT") return;
-                const ph = (target.getAttribute("placeholder") || "").toLowerCase();
-                const ariaLabel = (target.getAttribute("aria-label") || "").toLowerCase();
-                if (ph === "hh:mm" || ariaLabel === "salida") {
-                    const filtrado = limpiarValorHora(target.value);
-                    if (target.value !== filtrado) {
-                        target.value = filtrado;
-                        target.dispatchEvent(new Event("input", { bubbles: true }));
-                    }
+                if (!esInputSalida(target)) return;
+                const filtrado = limpiarValorHora(target.value);
+                if (target.value !== filtrado) {
+                    nativeInputValueSetter.call(target, filtrado);
+                    target.dispatchEvent(new Event("input", { bubbles: true }));
                 }
             }, true);
 
             doc.addEventListener("keydown", function(e) {
                 const target = e.target;
-                if (!target || target.tagName !== "INPUT") return;
-                const ph = (target.getAttribute("placeholder") || "").toLowerCase();
-                const ariaLabel = (target.getAttribute("aria-label") || "").toLowerCase();
-                if (ph === "hh:mm" || ariaLabel === "salida") {
-                    const teclasPermitidas = [
-                        "Backspace", "Delete", "Tab", "Escape", "Enter",
-                        "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
-                        "Home", "End", ":"
-                    ];
-                    if (e.ctrlKey || e.metaKey || e.altKey) return;
-                    if (teclasPermitidas.includes(e.key)) return;
-                    if (!/^[0-9]$/.test(e.key)) {
-                        e.preventDefault();
-                    }
+                if (!esInputSalida(target)) return;
+                const teclasPermitidas = [
+                    "Backspace", "Delete", "Tab", "Escape", "Enter",
+                    "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+                    "Home", "End", ":"
+                ];
+                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                if (teclasPermitidas.includes(e.key)) return;
+                if (!/^[0-9]$/.test(e.key)) {
+                    e.preventDefault();
                 }
             }, true);
         })();
