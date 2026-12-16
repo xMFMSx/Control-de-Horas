@@ -819,12 +819,6 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     background-color: rgba(255, 255, 255, 0.08) !important;
     color: var(--color-acento) !important;
 }
-div[data-baseweb="tooltip"],
-[data-testid="stTooltipContent"] {
-    max-width: 210px !important;
-    white-space: normal !important;
-    word-break: break-word !important;
-}
 </style>""", unsafe_allow_html=True)
 
 SECRET_KEY = "control_de_horas_firmado_token_2026"
@@ -2624,9 +2618,9 @@ else:
                                 inp_sal = st.time_input(
                                     "Salida",
                                     value=None,
-                                    key=f"s_{idx_f}_{num_dia}",
-                                    help="Para 24:00 elige 00:00"
+                                    key=f"s_{idx_f}_{num_dia}"
                                 )
+                                st.markdown('<div style="font-size:0.68rem; color:var(--texto-secundario); margin-top:-10px; margin-bottom:4px;">Para 24:00 elige 00:00</div>', unsafe_allow_html=True)
 
                             inp_ob = st.selectbox("Obra", options=lista_obras, index=None, placeholder="Seleccionar...", key=f"o_{idx_f}_{num_dia}")
 
@@ -2939,9 +2933,9 @@ else:
                                 edit_sal = st.time_input(
                                     "Salida",
                                     value=val_s,
-                                    key=f"rs_{clave_r}",
-                                    help="Para 24:00 elige 00:00"
+                                    key=f"rs_{clave_r}"
                                 )
+                                st.markdown('<div style="font-size:0.68rem; color:var(--texto-secundario); margin-top:-10px; margin-bottom:4px;">Para 24:00 elige 00:00</div>', unsafe_allow_html=True)
                             
                             edit_ob = st.selectbox("Obra", options=opciones_edicion, index=idx_o, key=f"ro_{clave_r}")
 
