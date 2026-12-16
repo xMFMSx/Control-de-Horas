@@ -114,24 +114,36 @@ FERIADOS = [
 
 OBRAS_ESPECIALES = ["PERMISO", "NO TRABAJA", "VACACIONES", "LICENCIA"]
 
-def normalizar_hora_salida_24(valor_texto: str):
-    """Acepta formatos como '24:00', '24', '00:00'..'23:59' o '8:30'. Retorna 'HH:MM' o None si es inválido."""
-    if not valor_texto:
+def _generar_opciones_hora_salida(paso_minutos=15):
+    opciones = []
+    total_mins = 0
+    while total_mins < 24 * 60:
+        h = total_mins // 60
+        m = total_mins % 60
+        opciones.append(f"{h:02d}:{m:02d}")
+        total_mins += paso_minutos
+    opciones.append("24:00")
+    return opciones
+
+OPCIONES_HORA_SALIDA = _generar_opciones_hora_salida(15)
+
+def formatear_hora_salida_opcion(valor_str: str):
+    if not valor_str or str(valor_str).strip() in ("", "-", "None"):
         return None
-    s = str(valor_texto).strip()
-    if not s:
-        return None
+    s = str(valor_str).strip()
     if s in ("24", "24:0", "24:00", "24:00:00"):
         return "24:00"
-    m = re.match(r"^(\d{1,2})(?::(\d{1,2}))?$", s)
-    if not m:
-        return None
-    hh = int(m.group(1))
-    mm = int(m.group(2)) if m.group(2) is not None else 0
-    if hh == 24 and mm == 0:
-        return "24:00"
-    if 0 <= hh <= 23 and 0 <= mm <= 59:
-        return f"{hh:02d}:{mm:02d}"
+    if ":" in s:
+        p = s.split(":")
+        try:
+            hh = int(float(p[0]))
+            mm = int(float(p[1])) if len(p) > 1 else 0
+            if hh == 24 and mm == 0:
+                return "24:00"
+            if 0 <= hh <= 23 and 0 <= mm <= 59:
+                return f"{hh:02d}:{mm:02d}"
+        except Exception:
+            return None
     return None
 
 def obtener_sigla_obra(nombre_obra):
@@ -2320,7 +2332,7 @@ else:
                             with c_ent:
                                 inp_ent = st.time_input("Entrada", value=None, key=f"e_{idx_f}_{num_dia}")
                             with c_sal:
-                                inp_sal_txt = st.text_input("Salida", value="", placeholder="Ej: 18:00 o 24:00", key=f"s_{idx_f}_{num_dia}")
+                                inp_sal = st.selectbox("Salida", options=OPCIONES_HORA_SALIDA, index=None, placeholder="Seleccionar...", key=f"s_{idx_f}_{num_dia}")
 
                             inp_ob = st.selectbox("Obra", options=lista_obras, index=None, placeholder="Seleccionar...", key=f"o_{idx_f}_{num_dia}")
 
@@ -2331,11 +2343,10 @@ else:
 
                             if guardar_btn:
                                 es_especial = inp_ob and inp_ob.strip().upper() in OBRAS_ESPECIALES
-                                sal_norm = normalizar_hora_salida_24(inp_sal_txt)
                                 if not inp_ob:
                                     st.warning("⚠️ Debes seleccionar una Obra.")
-                                elif not es_especial and (inp_ent is None or sal_norm is None):
-                                    st.warning("⚠️ Debes ingresar Entrada y Salida válida (ej: 18:00 o 24:00).")
+                                elif not es_especial and (inp_ent is None or inp_sal is None):
+                                    st.warning("⚠️ Debes ingresar Entrada y Salida para las obras normales.")
                                 else:
                                     try:
                                         obra_nombre_completo = str(inp_ob).strip()
@@ -2351,7 +2362,7 @@ else:
                                                 hoja_usuario.update(f"G{fila_dest}", [[obra_nombre_completo]], value_input_option="RAW")
                                             else:
                                                 ent_str = inp_ent.strftime("%H:%M")
-                                                hoja_usuario.update(f"C{fila_dest}:D{fila_dest}", [[ent_str, sal_norm]], value_input_option="USER_ENTERED")
+                                                hoja_usuario.update(f"C{fila_dest}:D{fila_dest}", [[ent_str, inp_sal]], value_input_option="USER_ENTERED")
                                                 hoja_usuario.update(f"G{fila_dest}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
 
                                             actualizar_celda_mes_resumen(nombre_trabajador, fecha_reemplazo_obj.day, obra_nombre_completo, fecha_reemplazo_obj.month)
@@ -2362,7 +2373,7 @@ else:
                                                 hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="RAW")
                                             else:
                                                 ent_str = inp_ent.strftime("%H:%M")
-                                                hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_norm]], value_input_option="USER_ENTERED")
+                                                hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, inp_sal]], value_input_option="USER_ENTERED")
                                                 hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
 
                                             actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_nombre_completo, fin_mes.month)
@@ -2586,8 +2597,11 @@ else:
                     if not es_solo_lectura and st.session_state.get("dia_en_edicion") == clave_r:
                         datos_d = dict_por_dia.get(clave_r, {})
                         val_e = str_a_time(datos_d.get("entrada", ""))
-                        raw_s_act = str(datos_d.get("salida", "")).strip()
-                        val_s_txt = "" if raw_s_act in ("", "-", "None") else (normalizar_hora_salida_24(raw_s_act) or raw_s_act)
+                        sal_norm_actual = formatear_hora_salida_opcion(datos_d.get("salida", ""))
+                        opciones_sal_ed = list(OPCIONES_HORA_SALIDA)
+                        if sal_norm_actual and sal_norm_actual not in opciones_sal_ed:
+                            opciones_sal_ed.append(sal_norm_actual)
+                        idx_s = opciones_sal_ed.index(sal_norm_actual) if sal_norm_actual in opciones_sal_ed else None
                         val_o = datos_d.get("obra", "")
 
                         opciones_edicion = list(lista_obras)
@@ -2605,7 +2619,7 @@ else:
                             with c1e:
                                 edit_ent = st.time_input("Entrada", value=val_e, key=f"re_{clave_r}")
                             with c2e:
-                                edit_sal_txt = st.text_input("Salida", value=val_s_txt, placeholder="Ej: 18:00 o 24:00", key=f"rs_{clave_r}")
+                                edit_sal = st.selectbox("Salida", options=opciones_sal_ed, index=idx_s, placeholder="Seleccionar...", key=f"rs_{clave_r}")
                             
                             edit_ob = st.selectbox("Obra", options=opciones_edicion, index=idx_o, key=f"ro_{clave_r}")
 
@@ -2618,11 +2632,10 @@ else:
 
                             if btn_guardar_edit:
                                 es_especial_edit = edit_ob and edit_ob.strip().upper() in OBRAS_ESPECIALES
-                                sal_edit_norm = normalizar_hora_salida_24(edit_sal_txt)
                                 if not edit_ob:
                                     st.warning("⚠️ Debes seleccionar Obra.")
-                                elif not es_especial_edit and (edit_ent is None or sal_edit_norm is None):
-                                    st.warning("⚠️ Debes completar Entrada y Salida válida (ej: 18:00 o 24:00).")
+                                elif not es_especial_edit and (edit_ent is None or edit_sal is None):
+                                    st.warning("⚠️ Debes completar Entrada y Salida.")
                                 else:
                                     try:
                                         fila_n = datos_d.get("fila_sheet", fila_segun_dia(d))
@@ -2633,7 +2646,7 @@ else:
                                             hoja_usuario.update(f"G{fila_n}", [[obra_edit_completa]], value_input_option="RAW")
                                         else:
                                             ent_str = edit_ent.strftime("%H:%M")
-                                            hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_edit_norm]], value_input_option="USER_ENTERED")
+                                            hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, edit_sal]], value_input_option="USER_ENTERED")
                                             hoja_usuario.update(f"G{fila_n}", [[obra_edit_completa]], value_input_option="USER_ENTERED")
 
                                         actualizar_celda_mes_resumen(nombre_trabajador, d, obra_edit_completa, fin_mes.month)
