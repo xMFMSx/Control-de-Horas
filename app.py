@@ -144,8 +144,9 @@ def aplicar_filtro_numerico_hora_salida():
         <script>
         (function() {
             const doc = window.parent.document;
-            if (!doc || doc.defaultView.__filtroHora24Activo) return;
-            doc.defaultView.__filtroHora24Activo = true;
+            if (!doc || !doc.defaultView) return;
+            if (doc.defaultView.__filtroHora24Version === 3) return;
+            doc.defaultView.__filtroHora24Version = 3;
 
             const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
                 window.HTMLInputElement.prototype, "value"
@@ -155,19 +156,41 @@ def aplicar_filtro_numerico_hora_salida():
                 if (!target || target.tagName !== "INPUT") return false;
                 const ph = (target.getAttribute("placeholder") || "").toLowerCase();
                 const ariaLabel = (target.getAttribute("aria-label") || "").toLowerCase();
-                return ph === "hh:mm" || ariaLabel === "salida";
+                if (ph === "hh:mm" || ariaLabel === "salida") return true;
+                const wrap = target.closest('[data-testid="stTextInput"]');
+                if (wrap) {
+                    const lbl = wrap.querySelector("label");
+                    if (lbl && lbl.textContent.trim().toLowerCase() === "salida") return true;
+                }
+                return false;
             }
 
-            function limpiarValorHora(val) {
-                let limpio = val.replace(/[^0-9:]/g, "");
-                const partes = limpio.split(":");
-                if (partes.length > 2) {
-                    limpio = partes[0] + ":" + partes.slice(1).join("");
+            function limpiarValorHora(val, esBorrado) {
+                let soloNumsYDosPuntos = val.replace(/[^0-9:]/g, "");
+                if (soloNumsYDosPuntos.includes(":")) {
+                    const partes = soloNumsYDosPuntos.split(":");
+                    const hh = partes[0].slice(0, 2);
+                    const mm = partes.slice(1).join("").slice(0, 2);
+                    if (esBorrado && mm === "" && !val.endsWith(":")) {
+                        return hh;
+                    }
+                    return hh + ":" + mm;
                 }
-                if (limpio.length > 5) {
-                    limpio = limpio.slice(0, 5);
+                const digitos = soloNumsYDosPuntos.slice(0, 4);
+                if (digitos.length > 2) {
+                    return digitos.slice(0, 2) + ":" + digitos.slice(2);
                 }
-                return limpio;
+                if (digitos.length === 2 && !esBorrado) {
+                    return digitos + ":";
+                }
+                return digitos;
+            }
+
+            function aplicarValor(target, nuevoVal) {
+                if (target.value !== nuevoVal) {
+                    nativeInputValueSetter.call(target, nuevoVal);
+                    target.dispatchEvent(new Event("input", { bubbles: true }));
+                }
             }
 
             doc.addEventListener("focusin", function(e) {
@@ -178,16 +201,25 @@ def aplicar_filtro_numerico_hora_salida():
             }, true);
 
             doc.addEventListener("input", function(e) {
+                if (doc.defaultView.__filtroHora24Version !== 3) return;
                 const target = e.target;
                 if (!esInputSalida(target)) return;
-                const filtrado = limpiarValorHora(target.value);
-                if (target.value !== filtrado) {
-                    nativeInputValueSetter.call(target, filtrado);
-                    target.dispatchEvent(new Event("input", { bubbles: true }));
+                const esBorrado = (e.inputType || "").startsWith("delete");
+                aplicarValor(target, limpiarValorHora(target.value, esBorrado));
+            }, true);
+
+            doc.addEventListener("blur", function(e) {
+                if (doc.defaultView.__filtroHora24Version !== 3) return;
+                const target = e.target;
+                if (!esInputSalida(target)) return;
+                const limpio = limpiarValorHora(target.value, false);
+                if (limpio && !limpio.includes(":") && limpio.length >= 3) {
+                    aplicarValor(target, limpio.slice(0, 2) + ":" + limpio.slice(2, 4));
                 }
             }, true);
 
             doc.addEventListener("keydown", function(e) {
+                if (doc.defaultView.__filtroHora24Version !== 3) return;
                 const target = e.target;
                 if (!esInputSalida(target)) return;
                 const teclasPermitidas = [
