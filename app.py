@@ -1095,12 +1095,47 @@ def obtener_hoja_trabajador(nombre_trabajador: str):
     st.session_state[clave] = hoja
     return hoja
 
+def _normalizar_rol(rol_txt: str, nombre: str) -> str:
+    r = (rol_txt or "").strip().lower()
+    if r == "admin" or "manuel" in (nombre or "").lower():
+        return "admin"
+    if r == "practicante":
+        return "practicante"
+    return "trabajador"
+
+def calcular_minutos_practicante(entrada_str: str, salida_str: str, obra_str: str = "") -> int:
+    """Calcula minutos trabajados de un practicante descontando 1 hora (60 min) de colación en jornada normal."""
+    if not entrada_str or not salida_str or entrada_str.strip() in ["-", "None"] or salida_str.strip() in ["-", "None"]:
+        return 0
+    if obra_str and obra_str.strip().upper() in OBRAS_ESPECIALES:
+        return 0
+
+    def _a_mins(txt: str):
+        t = str(txt).strip()
+        if ":" in t:
+            p = t.split(":")
+            try:
+                return int(p[0]) * 60 + int(p[1])
+            except Exception:
+                return None
+        try:
+            return int(float(t.replace(",", ".")) * 60)
+        except Exception:
+            return None
+
+    m_ent = _a_mins(entrada_str)
+    m_sal = _a_mins(salida_str)
+    if m_ent is None or m_sal is None or m_sal <= m_ent:
+        return 0
+    duracion = m_sal - m_ent
+    return (duracion - 60) if duracion > 300 else duracion
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def cargar_trabajadores():
     try:
         libro = conectar_libro()
         try:
-            filas = libro.values_get("TRABAJADORES!A2:D100").get("values", [])
+            filas = libro.values_get("TRABAJADORES!A2:E100").get("values", [])
         except Exception:
             hoja_t = libro.worksheet("TRABAJADORES")
             filas = hoja_t.get_all_values()[1:]
@@ -1110,8 +1145,13 @@ def cargar_trabajadores():
                 nombre = r[0].strip()
                 correo = r[1].strip().lower()
                 rol_txt = r[3].strip().lower() if len(r) > 3 and r[3].strip() else ""
-                rol = "admin" if (rol_txt == "admin" or "manuel" in nombre.lower()) else "trabajador"
-                usuarios[correo] = {"nombre": nombre, "rol": rol}
+                rol = _normalizar_rol(rol_txt, nombre)
+                horas_prev_min = extrae_minutos_texto(r[4]) if len(r) > 4 and str(r[4]).strip() else 0
+                usuarios[correo] = {
+                    "nombre": nombre,
+                    "rol": rol,
+                    "horas_previas_min": horas_prev_min,
+                }
         return usuarios
     except Exception:
         return {}
@@ -1317,7 +1357,7 @@ def validar_usuario(correo_ingresado, password_ingresada):
             correo_db = fila[1].strip()
             password_db = fila[2].strip()
             rol_txt = fila[3].strip().lower() if len(fila) > 3 and fila[3].strip() else ""
-            rol = "admin" if (rol_txt == "admin" or "manuel" in nombre.lower()) else "trabajador"
+            rol = _normalizar_rol(rol_txt, nombre)
             if correo_limpio == correo_db.lower() and password_ingresada == password_db:
                 return True, nombre, rol
         return False, None, None
@@ -1403,11 +1443,37 @@ def reiniciar_hojas_nuevo_ciclo(f_inicio, f_fin, usuarios_dict):
         nuevas_filas.append([nom_d, num_d, "", "", "", "", ""])
 
     errores = []
+    try:
+        hoja_trab_cfg = libro.worksheet("TRABAJADORES")
+        filas_trab_cfg = hoja_trab_cfg.get_all_values()
+    except Exception:
+        hoja_trab_cfg = None
+        filas_trab_cfg = []
+
     for correo_u, datos_u in usuarios_dict.items():
         nom = datos_u["nombre"]
+        es_pract = datos_u.get("rol") == "practicante"
         for intento in range(2):
             try:
                 h = obtener_hoja_trabajador_directa(libro, nom)
+                if es_pract and hoja_trab_cfg is not None:
+                    vals_pract = h.get_all_values()[1:]
+                    mins_mes_pract = 0
+                    for r_p in vals_pract:
+                        if any("TOTAL" in str(x).upper() for x in r_p):
+                            continue
+                        e_p = str(r_p[2]).strip() if len(r_p) > 2 else ""
+                        s_p = str(r_p[3]).strip() if len(r_p) > 3 else ""
+                        o_p = str(r_p[6]).strip() if len(r_p) > 6 else ""
+                        mins_mes_pract += calcular_minutos_practicante(e_p, s_p, o_p)
+                    if mins_mes_pract > 0:
+                        for idx_t, ft in enumerate(filas_trab_cfg[1:], start=2):
+                            if len(ft) >= 2 and ft[1].strip().lower() == correo_u.lower():
+                                prev_m = extrae_minutos_texto(ft[4]) if len(ft) > 4 else 0
+                                total_nuevo_m = prev_m + mins_mes_pract
+                                hoja_trab_cfg.update_cell(idx_t, 5, minutos_a_hora_corta(total_nuevo_m))
+                                cargar_trabajadores.clear()
+                                break
                 numeric_sheet_id = int(h._properties.get("sheetId", 0))
                 h.batch_clear(["A2:G40"])
                 h.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
@@ -1707,7 +1773,7 @@ else:
                         nuevo_correo = st.text_input("Correo Electrónico (Gmail)")
                     with col_t2:
                         nuevo_pass = st.text_input("Contraseña Temporal", type="password")
-                        nuevo_rol = st.selectbox("Rol", ["trabajador", "admin"])
+                        nuevo_rol = st.selectbox("Rol", ["trabajador", "admin", "practicante"])
 
                     btn_crear_trabajador = st.form_submit_button("➕ Registrar Trabajador y Crear Planilla", use_container_width=True)
 
@@ -1783,6 +1849,7 @@ else:
                                     pass
 
                                 cargar_trabajadores.clear()
+                                _cargar_registros_auth.clear()
                                 obtener_resumen_individual_optimizado.clear()
                                 st.rerun()
                             except Exception as err_trab:
@@ -2188,11 +2255,24 @@ else:
                     badge = f'<span style="color: #f87171; font-weight: 700;">{faltan} {palabra_dias}</span>'
 
                 if st.session_state["mostrar_horas_admin"]:
-                    minutos_t_total = minutos_hn_total + minutos_hr_total
-                    str_hn = minutos_a_hora_corta(minutos_hn_total)
-                    str_hr = minutos_a_hora_corta(minutos_hr_total)
-                    str_tot = minutos_a_hora_corta(minutos_t_total)
-                    badge_horas = f'<span style="font-size: 0.68rem; color: var(--texto-secundario); font-family: monospace; background-color: rgba(255,255,255,0.04); padding: 3px 6px; border-radius: 4px; border: 1px solid var(--borde); margin-right: 8px;">HN:{str_hn} | HR:{str_hr} | <b>T:{str_tot}</b></span>'
+                    if info_w.get("rol") == "practicante":
+                        mins_mes_p = 0
+                        for r_adm_p in mapa_datos_personal.get(nom, []):
+                            if any("TOTAL" in str(x).upper() for x in r_adm_p):
+                                continue
+                            e_ap = str(r_adm_p[2]).strip() if len(r_adm_p) > 2 else ""
+                            s_ap = str(r_adm_p[3]).strip() if len(r_adm_p) > 3 else ""
+                            o_ap = str(r_adm_p[6]).strip() if len(r_adm_p) > 6 else ""
+                            mins_mes_p += calcular_minutos_practicante(e_ap, s_ap, o_ap)
+                        total_pract_adm = info_w.get("horas_previas_min", 0) + mins_mes_p
+                        str_pract = minutos_a_hora_corta(total_pract_adm)
+                        badge_horas = f'<span style="font-size: 0.68rem; color: var(--texto-secundario); font-family: monospace; background-color: rgba(255,255,255,0.04); padding: 3px 6px; border-radius: 4px; border: 1px solid var(--borde); margin-right: 8px;">Práct: <b>{str_pract} hrs</b></span>'
+                    else:
+                        minutos_t_total = minutos_hn_total + minutos_hr_total
+                        str_hn = minutos_a_hora_corta(minutos_hn_total)
+                        str_hr = minutos_a_hora_corta(minutos_hr_total)
+                        str_tot = minutos_a_hora_corta(minutos_t_total)
+                        badge_horas = f'<span style="font-size: 0.68rem; color: var(--texto-secundario); font-family: monospace; background-color: rgba(255,255,255,0.04); padding: 3px 6px; border-radius: 4px; border: 1px solid var(--borde); margin-right: 8px;">HN:{str_hn} | HR:{str_hr} | <b>T:{str_tot}</b></span>'
                 else:
                     badge_horas = ""
 
@@ -2277,11 +2357,15 @@ else:
             except Exception:
                 st.session_state["filas_planilla"] = []
 
+        es_practicante = st.session_state.get("rol_usuario", "trabajador") == "practicante"
+        horas_previas_min = usuarios_autorizados.get(correo_google, {}).get("horas_previas_min", 0)
+
         filas_planilla = st.session_state["filas_planilla"]
         dict_por_dia = {}
         registros_tabla = []
         total_hn = 0
         total_hr = 0
+        total_practica_mes = 0
 
         for idx, r in enumerate(filas_planilla):
             if any("TOTAL" in str(x).upper() for x in r):
@@ -2317,8 +2401,16 @@ else:
                 "hn": hn_val, "hr": hr_val, "obra": obra_val
             }
 
-            total_hn += extrae_minutos_texto(hn_val)
-            total_hr += extrae_minutos_texto(hr_val)
+            if es_practicante:
+                mins_pract_dia = calcular_minutos_practicante(entrada, salida, obra_val)
+                total_practica_mes += mins_pract_dia
+                hn_mostrar = minutos_a_hora_corta(mins_pract_dia) if mins_pract_dia > 0 else ""
+                hr_mostrar = ""
+            else:
+                total_hn += extrae_minutos_texto(hn_val)
+                total_hr += extrae_minutos_texto(hr_val)
+                hn_mostrar = hn_val
+                hr_mostrar = hr_val
             es_domingo_o_feriado = False
             if f_fila:
                 es_domingo_o_feriado = (f_fila.weekday() == 6) or (f_fila.strftime("%Y-%m-%d") in FERIADOS)
@@ -2335,7 +2427,7 @@ else:
                     "FILA_SHEET": 2 + idx,
                     "FECHA": f_fila,
                     "DÍA": num_dia, "ENTRADA": entrada, "SALIDA": salida,
-                    "HORA EXTRA": hn_val, "HORA RECARGO": hr_val, "OBRA": obra_val
+                    "HORA EXTRA": hn_mostrar, "HORA RECARGO": hr_mostrar, "OBRA": obra_val
                 })
             elif (es_domingo_o_feriado and f_fila and f_fila < hoy) or es_sabado_pasado_sin_trabajar:
                 registros_tabla.append({
@@ -2352,21 +2444,34 @@ else:
         if st.session_state["vista_actual"] in ["OCTUBRE", "DICIEMBRE", "REGISTRO"]:
             st.subheader(f"{nombre_mes_dinamico}")
             
-            val_hn_str = minutos_a_hora_str(total_hn)
-            val_hr_str = minutos_a_hora_str(total_hr)
-            
-            st.markdown(f'''
-            <div style="display: flex; gap: 10px; width: 100%; margin-bottom: 1rem;">
-                <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
-                    <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Extras (Mes)</div>
-                    <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hn_str}</div>
+            if es_practicante:
+                val_pract_str = minutos_a_hora_str(horas_previas_min + total_practica_mes)
+                sub_pract = f"Mes actual: {minutos_a_hora_str(total_practica_mes)}" + (f" · Previas: {minutos_a_hora_str(horas_previas_min)}" if horas_previas_min > 0 else "")
+                st.markdown(f'''
+                <div style="display: flex; gap: 10px; width: 100%; margin-bottom: 1rem;">
+                    <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Horas Realizadas (Práctica)</div>
+                        <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_pract_str}</div>
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-top: 4px;">{sub_pract}</div>
+                    </div>
                 </div>
-                <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
-                    <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Recargo (Mes)</div>
-                    <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hr_str}</div>
+                ''', unsafe_allow_html=True)
+            else:
+                val_hn_str = minutos_a_hora_str(total_hn)
+                val_hr_str = minutos_a_hora_str(total_hr)
+                
+                st.markdown(f'''
+                <div style="display: flex; gap: 10px; width: 100%; margin-bottom: 1rem;">
+                    <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Extras (Mes)</div>
+                        <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hn_str}</div>
+                    </div>
+                    <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Recargo (Mes)</div>
+                        <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hr_str}</div>
+                    </div>
                 </div>
-            </div>
-            ''', unsafe_allow_html=True)
+                ''', unsafe_allow_html=True)
             st.markdown("---")
 
             dias_pendientes = []
@@ -2538,6 +2643,7 @@ else:
                 registros_vista = registros_tabla
                 total_hn_vista = total_hn
                 total_hr_vista = total_hr
+                total_pract_vista = total_practica_mes
                 periodo_pdf = nombre_mes_dinamico
                 mes_pdf_year = fin_mes.year
                 mes_pdf_num = fin_mes.month
@@ -2552,6 +2658,7 @@ else:
                 registros_vista = []
                 total_hn_vista = 0
                 total_hr_vista = 0
+                total_pract_vista = 0
                 for idx_resp, r_resp in enumerate(filas_resp):
                     if any("TOTAL" in str(x).upper() for x in r_resp):
                         continue
@@ -2564,8 +2671,16 @@ else:
                     hr_r = str(r_resp[5]).strip() if len(r_resp) > 5 and str(r_resp[5]).strip() not in ["None", "0:00:00"] else ""
                     ob_r = str(r_resp[6]).strip() if len(r_resp) > 6 and str(r_resp[6]).strip() not in ["None"] else ""
 
-                    total_hn_vista += extrae_minutos_texto(hn_r)
-                    total_hr_vista += extrae_minutos_texto(hr_r)
+                    if es_practicante:
+                        m_p_r = calcular_minutos_practicante(ent_r, sal_r, ob_r)
+                        total_pract_vista += m_p_r
+                        hn_r_mostrar = minutos_a_hora_corta(m_p_r) if m_p_r > 0 else ""
+                        hr_r_mostrar = ""
+                    else:
+                        total_hn_vista += extrae_minutos_texto(hn_r)
+                        total_hr_vista += extrae_minutos_texto(hr_r)
+                        hn_r_mostrar = hn_r
+                        hr_r_mostrar = hr_r
 
                     try:
                         f_fila_r = date(resp_year, resp_month, num_dia_r)
@@ -2580,8 +2695,8 @@ else:
                             "DÍA": num_dia_r,
                             "ENTRADA": ent_r,
                             "SALIDA": sal_r,
-                            "HORA EXTRA": hn_r,
-                            "HORA RECARGO": hr_r,
+                            "HORA EXTRA": hn_r_mostrar,
+                            "HORA RECARGO": hr_r_mostrar,
                             "OBRA": ob_r,
                         })
 
@@ -2590,21 +2705,36 @@ else:
                 mes_pdf_year = resp_year
                 mes_pdf_num = resp_month
 
-            val_hn_str = minutos_a_hora_str(total_hn_vista)
-            val_hr_str = minutos_a_hora_str(total_hr_vista)
-            
-            html_cards_res = f"""
-            <div style="display: flex; gap: 10px; width: 100%; margin-bottom: 1rem;">
-                <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
-                    <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Extras (Mes)</div>
-                    <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hn_str}</div>
+            if es_practicante:
+                total_pract_mostrar = (horas_previas_min + total_pract_vista) if not es_solo_lectura else total_pract_vista
+                val_hn_str = minutos_a_hora_str(total_pract_mostrar)
+                val_hr_str = "00:00 hrs"
+                sub_pract_res = f"Mes: {minutos_a_hora_str(total_pract_vista)}" + (f" · Previas: {minutos_a_hora_str(horas_previas_min)}" if (not es_solo_lectura and horas_previas_min > 0) else "")
+                html_cards_res = f"""
+                <div style="display: flex; gap: 10px; width: 100%; margin-bottom: 1rem;">
+                    <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Horas Realizadas (Práctica)</div>
+                        <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hn_str}</div>
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-top: 4px;">{sub_pract_res}</div>
+                    </div>
                 </div>
-                <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
-                    <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Recargo (Mes)</div>
-                    <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hr_str}</div>
+                """
+            else:
+                val_hn_str = minutos_a_hora_str(total_hn_vista)
+                val_hr_str = minutos_a_hora_str(total_hr_vista)
+                
+                html_cards_res = f"""
+                <div style="display: flex; gap: 10px; width: 100%; margin-bottom: 1rem;">
+                    <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Extras (Mes)</div>
+                        <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hn_str}</div>
+                    </div>
+                    <div style="flex: 1; min-width: 0; background-color: var(--bg-tarjeta); border: 1px solid var(--borde); border-radius: 8px; padding: 14px;">
+                        <div style="font-size: 0.68rem; color: var(--texto-secundario); margin-bottom: 4px; font-weight: 500; white-space: nowrap;">Total Horas Recargo (Mes)</div>
+                        <div style="font-size: 1.6rem; font-weight: 700; color: var(--texto-principal); white-space: nowrap;">{val_hr_str}</div>
+                    </div>
                 </div>
-            </div>
-            """
+                """
             st.markdown(html_cards_res, unsafe_allow_html=True)
             st.markdown("---")
 
