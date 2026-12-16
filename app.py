@@ -819,6 +819,12 @@ div[data-testid="stHorizontalBlock"]:has(.titulo-resumen-mensual) > div:last-chi
     background-color: rgba(255, 255, 255, 0.08) !important;
     color: var(--color-acento) !important;
 }
+div[data-baseweb="tooltip"],
+[data-testid="stTooltipContent"] {
+    max-width: 210px !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+}
 </style>""", unsafe_allow_html=True)
 
 SECRET_KEY = "control_de_horas_firmado_token_2026"
@@ -2619,7 +2625,7 @@ else:
                                     "Salida",
                                     value=None,
                                     key=f"s_{idx_f}_{num_dia}",
-                                    help="Si saliste a medianoche (24:00), selecciona 00:00 y se guardará automáticamente como 24:00."
+                                    help="Para 24:00 elige 00:00"
                                 )
 
                             inp_ob = st.selectbox("Obra", options=lista_obras, index=None, placeholder="Seleccionar...", key=f"o_{idx_f}_{num_dia}")
@@ -2934,7 +2940,7 @@ else:
                                     "Salida",
                                     value=val_s,
                                     key=f"rs_{clave_r}",
-                                    help="Si saliste a medianoche (24:00), selecciona 00:00 y se guardará automáticamente como 24:00."
+                                    help="Para 24:00 elige 00:00"
                                 )
                             
                             edit_ob = st.selectbox("Obra", options=opciones_edicion, index=idx_o, key=f"ro_{clave_r}")
