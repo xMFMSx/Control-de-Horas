@@ -122,16 +122,73 @@ def normalizar_hora_salida_24(valor_texto: str):
         return None
     if s in ("24", "24:0", "24:00", "24:00:00"):
         return "24:00"
-    m = re.match(r"^(\d{1,2})(?::(\d{1,2}))?$", s)
+    m = re.match(r"^(\d{1,2}):(\d{2})$", s)
     if not m:
         return None
     hh = int(m.group(1))
-    mm = int(m.group(2)) if m.group(2) is not None else 0
+    mm = int(m.group(2))
     if hh == 24 and mm == 0:
         return "24:00"
     if 0 <= hh <= 23 and 0 <= mm <= 59:
         return f"{hh:02d}:{mm:02d}"
     return None
+
+def aplicar_filtro_numerico_hora_salida():
+    """Bloquea letras y caracteres no numéricos en el input de Salida y permite formato 24h (00:00 a 24:00)."""
+    st.components.v1.html("""
+        <script>
+        (function() {
+            const doc = window.parent.document;
+            if (!doc || doc.defaultView.__filtroHora24Activo) return;
+            doc.defaultView.__filtroHora24Activo = true;
+
+            function limpiarValorHora(val) {
+                let limpio = val.replace(/[^0-9:]/g, "");
+                const partes = limpio.split(":");
+                if (partes.length > 2) {
+                    limpio = partes[0] + ":" + partes.slice(1).join("");
+                }
+                if (limpio.length > 5) {
+                    limpio = limpio.slice(0, 5);
+                }
+                return limpio;
+            }
+
+            doc.addEventListener("input", function(e) {
+                const target = e.target;
+                if (!target || target.tagName !== "INPUT") return;
+                const ph = (target.getAttribute("placeholder") || "").toLowerCase();
+                const ariaLabel = (target.getAttribute("aria-label") || "").toLowerCase();
+                if (ph === "hh:mm" || ariaLabel === "salida") {
+                    const filtrado = limpiarValorHora(target.value);
+                    if (target.value !== filtrado) {
+                        target.value = filtrado;
+                        target.dispatchEvent(new Event("input", { bubbles: true }));
+                    }
+                }
+            }, true);
+
+            doc.addEventListener("keydown", function(e) {
+                const target = e.target;
+                if (!target || target.tagName !== "INPUT") return;
+                const ph = (target.getAttribute("placeholder") || "").toLowerCase();
+                const ariaLabel = (target.getAttribute("aria-label") || "").toLowerCase();
+                if (ph === "hh:mm" || ariaLabel === "salida") {
+                    const teclasPermitidas = [
+                        "Backspace", "Delete", "Tab", "Escape", "Enter",
+                        "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+                        "Home", "End", ":"
+                    ];
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
+                    if (teclasPermitidas.includes(e.key)) return;
+                    if (!/^[0-9]$/.test(e.key)) {
+                        e.preventDefault();
+                    }
+                }
+            }, true);
+        })();
+        </script>
+    """, height=0)
 
 def obtener_sigla_obra(nombre_obra):
     if not nombre_obra:
@@ -1494,6 +1551,8 @@ if not st.session_state.autenticado:
     st.markdown('</div>', unsafe_allow_html=True)
 
 else:
+    aplicar_filtro_numerico_hora_salida()
+
     if "ciclo_inicio" not in st.session_state or "ciclo_fin" not in st.session_state:
         ciclo_ini_db, ciclo_fin_db = cargar_ciclo_global()
         st.session_state["ciclo_inicio"] = ciclo_ini_db
@@ -2334,7 +2393,7 @@ else:
                                 if not inp_ob:
                                     st.warning("⚠️ Debes seleccionar una Obra.")
                                 elif not es_especial and (inp_ent is None or sal_norm is None):
-                                    st.warning("⚠️ Debes ingresar Entrada y Salida (ej: 18:00 o 24:00).")
+                                    st.warning("⚠️ Debes ingresar Entrada y Salida en formato 24h (ej: 18:00 o 24:00).")
                                 else:
                                     try:
                                         obra_nombre_completo = str(inp_ob).strip()
@@ -2621,7 +2680,7 @@ else:
                                 if not edit_ob:
                                     st.warning("⚠️ Debes seleccionar Obra.")
                                 elif not es_especial_edit and (edit_ent is None or sal_edit_norm is None):
-                                    st.warning("⚠️ Debes completar Entrada y Salida (ej: 18:00 o 24:00).")
+                                    st.warning("⚠️ Debes completar Entrada y Salida en formato 24h (ej: 18:00 o 24:00).")
                                 else:
                                     try:
                                         fila_n = datos_d.get("fila_sheet", fila_segun_dia(d))
