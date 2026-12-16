@@ -2390,16 +2390,7 @@ else:
                             with c_ent:
                                 inp_ent = st.time_input("Entrada", value=None, key=f"e_{idx_f}_{num_dia}")
                             with c_sal:
-<<<<<<< Updated upstream
                                 inp_sal_txt = st.text_input("Salida", value="", max_chars=5, placeholder="HH:MM", key=f"s_{idx_f}_{num_dia}")
-=======
-                                inp_sal = st.time_input(
-                                    "Salida",
-                                    value=None,
-                                    key=f"s_{idx_f}_{num_dia}",
-                                    help="Si saliste a medianoche (24:00), selecciona 00:00 y se guardará automáticamente como 24:00."
-                                )
->>>>>>> Stashed changes
 
                             inp_ob = st.selectbox("Obra", options=lista_obras, index=None, placeholder="Seleccionar...", key=f"o_{idx_f}_{num_dia}")
 
@@ -2430,12 +2421,7 @@ else:
                                                 hoja_usuario.update(f"G{fila_dest}", [[obra_nombre_completo]], value_input_option="RAW")
                                             else:
                                                 ent_str = inp_ent.strftime("%H:%M")
-<<<<<<< Updated upstream
                                                 hoja_usuario.update(f"C{fila_dest}:D{fila_dest}", [[ent_str, sal_norm]], value_input_option="USER_ENTERED")
-=======
-                                                sal_str = formatear_hora_salida(inp_sal)
-                                                hoja_usuario.update(f"C{fila_dest}:D{fila_dest}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
->>>>>>> Stashed changes
                                                 hoja_usuario.update(f"G{fila_dest}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
 
                                             actualizar_celda_mes_resumen(nombre_trabajador, fecha_reemplazo_obj.day, obra_nombre_completo, fecha_reemplazo_obj.month)
@@ -2446,12 +2432,7 @@ else:
                                                 hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="RAW")
                                             else:
                                                 ent_str = inp_ent.strftime("%H:%M")
-<<<<<<< Updated upstream
                                                 hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_norm]], value_input_option="USER_ENTERED")
-=======
-                                                sal_str = formatear_hora_salida(inp_sal)
-                                                hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
->>>>>>> Stashed changes
                                                 hoja_usuario.update(f"G{fila_n}", [[obra_nombre_completo]], value_input_option="USER_ENTERED")
 
                                             actualizar_celda_mes_resumen(nombre_trabajador, num_dia, obra_nombre_completo, fin_mes.month)
@@ -2694,16 +2675,7 @@ else:
                             with c1e:
                                 edit_ent = st.time_input("Entrada", value=val_e, key=f"re_{clave_r}")
                             with c2e:
-<<<<<<< Updated upstream
                                 edit_sal_txt = st.text_input("Salida", value=val_s_txt, max_chars=5, placeholder="HH:MM", key=f"rs_{clave_r}")
-=======
-                                edit_sal = st.time_input(
-                                    "Salida",
-                                    value=val_s,
-                                    key=f"rs_{clave_r}",
-                                    help="Si saliste a medianoche (24:00), selecciona 00:00 y se guardará automáticamente como 24:00."
-                                )
->>>>>>> Stashed changes
                             
                             edit_ob = st.selectbox("Obra", options=opciones_edicion, index=idx_o, key=f"ro_{clave_r}")
 
@@ -2731,12 +2703,7 @@ else:
                                             hoja_usuario.update(f"G{fila_n}", [[obra_edit_completa]], value_input_option="RAW")
                                         else:
                                             ent_str = edit_ent.strftime("%H:%M")
-<<<<<<< Updated upstream
                                             hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_edit_norm]], value_input_option="USER_ENTERED")
-=======
-                                            sal_str = formatear_hora_salida(edit_sal)
-                                            hoja_usuario.update(f"C{fila_n}:D{fila_n}", [[ent_str, sal_str]], value_input_option="USER_ENTERED")
->>>>>>> Stashed changes
                                             hoja_usuario.update(f"G{fila_n}", [[obra_edit_completa]], value_input_option="USER_ENTERED")
 
                                         actualizar_celda_mes_resumen(nombre_trabajador, d, obra_edit_completa, fin_mes.month)
