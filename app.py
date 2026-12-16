@@ -1795,59 +1795,81 @@ else:
                                 time_lib.sleep(1.2)
 
                                 try:
-                                    hoja_obras = libro_admin.worksheet("OBRAS")
-                                    indice_obras = hoja_obras.index
-                                    
-                                    hoja_nueva = libro_admin.add_worksheet(title=nombre_limpio, rows=45, cols=8, index=indice_obras - 1)
-                                    time_lib.sleep(1.2)
-                                    
-                                    hoja_nueva.append_row(["DÍA_TEXTO", "DÍA", "ENTRADA", "SALIDA", "HORA EXTRA", "HORA RECARGO", "OBRA"])
-                                    time_lib.sleep(1.2)
-                                    
-                                    nuevas_filas = []
-                                    requests_pintar = []
-                                    numeric_sheet_id = int(hoja_nueva._properties.get("sheetId", 0))
+                                    try:
+                                        hoja_obras = libro_admin.worksheet("OBRAS")
+                                        indice_obras = max(0, int(hoja_obras.index) - 1)
+                                    except Exception:
+                                        indice_obras = None
 
-                                    for i in range(delta_dias):
-                                        f = inicio_mes + timedelta(days=i)
-                                        nom_d = DIAS_MAP[f.weekday()]
-                                        num_d = str(f.day)
-                                        nuevas_filas.append([nom_d, num_d, "", "", "", "", ""])
+                                    try:
+                                        hoja_nueva = obtener_hoja_trabajador_directa(libro_admin, nombre_limpio)
+                                    except gspread.exceptions.WorksheetNotFound:
+                                        if indice_obras is not None:
+                                            hoja_nueva = libro_admin.add_worksheet(title=nombre_limpio, rows=45, cols=8, index=indice_obras)
+                                        else:
+                                            hoja_nueva = libro_admin.add_worksheet(title=nombre_limpio, rows=45, cols=8)
+                                        time_lib.sleep(1.0)
 
-                                        f_iso = f.strftime("%Y-%m-%d")
-                                        color_rgb = None
-                                        if f.weekday() == 6 or f_iso in FERIADOS:
-                                            color_rgb = {"red": 0.88, "green": 0.80, "blue": 0.98}
-                                        elif f.weekday() == 5:
-                                            color_rgb = {"red": 0.82, "green": 0.90, "blue": 0.98}
+                                        hoja_nueva.append_row(["DÍA_TEXTO", "DÍA", "ENTRADA", "SALIDA", "HORA EXTRA", "HORA RECARGO", "OBRA"])
+                                        time_lib.sleep(1.0)
 
-                                        if color_rgb:
-                                            requests_pintar.append({
-                                                "repeatCell": {
-                                                    "range": {
-                                                        "sheetId": numeric_sheet_id,
-                                                        "startRowIndex": 1 + i,
-                                                        "endRowIndex": 2 + i,
-                                                        "startColumnIndex": 0,
-                                                        "endColumnIndex": 7
-                                                    },
-                                                    "cell": {
-                                                        "userEnteredFormat": {
-                                                            "backgroundColor": color_rgb
-                                                        }
-                                                    },
-                                                    "fields": "userEnteredFormat.backgroundColor"
-                                                }
-                                            })
-                                    
-                                    hoja_nueva.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
-                                    time_lib.sleep(1.2)
+                                        nuevas_filas = []
+                                        requests_pintar = []
+                                        numeric_sheet_id = int(hoja_nueva._properties.get("sheetId", 0))
 
-                                    if requests_pintar:
-                                        libro_admin.batch_update({"requests": requests_pintar})
-                                        time_lib.sleep(1.2)
-                                except Exception:
-                                    pass
+                                        for i in range(delta_dias):
+                                            f = inicio_mes + timedelta(days=i)
+                                            nom_d = DIAS_MAP[f.weekday()]
+                                            num_d = str(f.day)
+                                            nuevas_filas.append([nom_d, num_d, "", "", "", "", ""])
+
+                                            f_iso = f.strftime("%Y-%m-%d")
+                                            color_rgb = None
+                                            if f.weekday() == 6 or f_iso in FERIADOS:
+                                                color_rgb = {"red": 0.88, "green": 0.80, "blue": 0.98}
+                                            elif f.weekday() == 5:
+                                                color_rgb = {"red": 0.82, "green": 0.90, "blue": 0.98}
+
+                                            if color_rgb:
+                                                requests_pintar.append({
+                                                    "repeatCell": {
+                                                        "range": {
+                                                            "sheetId": numeric_sheet_id,
+                                                            "startRowIndex": 1 + i,
+                                                            "endRowIndex": 2 + i,
+                                                            "startColumnIndex": 0,
+                                                            "endColumnIndex": 7
+                                                        },
+                                                        "cell": {
+                                                            "userEnteredFormat": {
+                                                                "backgroundColor": color_rgb
+                                                            }
+                                                        },
+                                                        "fields": "userEnteredFormat.backgroundColor"
+                                                    }
+                                                })
+
+                                        hoja_nueva.update(f"A2:G{1 + len(nuevas_filas)}", nuevas_filas, value_input_option="USER_ENTERED")
+                                        time_lib.sleep(1.0)
+
+                                        if requests_pintar:
+                                            libro_admin.batch_update({"requests": requests_pintar})
+                                            time_lib.sleep(1.0)
+
+                                    # Agregar al resumen mensual (ej. DICIEMBRE) si aún no existe
+                                    hoja_mes_act = obtener_hoja_resumen_mensual(libro_admin, fin_mes.month)
+                                    if hoja_mes_act is not None:
+                                        col_a_mes = hoja_mes_act.col_values(1)
+                                        if not any(str(c).strip().upper() == nombre_limpio for c in col_a_mes):
+                                            fila_inicio_mes = len(col_a_mes) + 1
+                                            hoja_mes_act.update(
+                                                f"A{fila_inicio_mes}:A{fila_inicio_mes + 2}",
+                                                [[nombre_limpio], ["Hora Extra"], ["Hora Recargo"]],
+                                                value_input_option="RAW"
+                                            )
+                                except Exception as err_hoja:
+                                    st.error(f"Trabajador guardado en TRABAJADORES, pero falló crear su hoja: {err_hoja}")
+                                    st.stop()
 
                                 cargar_trabajadores.clear()
                                 _cargar_registros_auth.clear()
