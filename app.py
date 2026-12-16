@@ -1636,7 +1636,8 @@ if token_url and not st.session_state.autenticado:
             st.session_state.rol_usuario = usuarios_map[correo_token.lower()]["rol"]
 
 if st.session_state.autenticado and st.session_state.user_email:
-    tok = firmar_correo(st.session_state.user_email)
+    correo_sesion_real = st.session_state.get("admin_real_email") or st.session_state.user_email
+    tok = firmar_correo(correo_sesion_real)
     if query_params.get("session") != tok:
         st.query_params["session"] = tok
 
@@ -2157,6 +2158,41 @@ else:
                             except Exception as err_del_int:
                                 st.error(f"Error: {err_del_int}")
 
+        with st.expander("🧪 Probar Vista como Otro Usuario"):
+            st.caption("Cambia temporalmente a la vista de cualquier trabajador o practicante sin cerrar tu sesión de administrador.")
+            opciones_suplantar = [
+                (correo_s, info_s["nombre"], info_s.get("rol", "trabajador"))
+                for correo_s, info_s in usuarios_autorizados.items()
+                if correo_s != correo_google
+            ]
+            if opciones_suplantar:
+                etiquetas_sup = [f"{n} ({r})" for _, n, r in opciones_suplantar]
+                idx_sup = st.selectbox(
+                    "Seleccionar usuario",
+                    options=range(len(opciones_suplantar)),
+                    format_func=lambda i: etiquetas_sup[i],
+                    key="sel_usuario_suplantar"
+                )
+                if st.button("👁️ Entrar a su Vista", use_container_width=True, key="btn_entrar_suplantar"):
+                    c_dest, n_dest, r_dest = opciones_suplantar[idx_sup]
+                    if "admin_real_email" not in st.session_state:
+                        st.session_state["admin_real_email"] = correo_google
+                        st.session_state["admin_real_nombre"] = nombre_trabajador
+                    st.session_state["usuario_suplantado"] = True
+                    st.session_state["user_email"] = c_dest
+                    st.session_state["nombre_usuario"] = n_dest
+                    st.session_state["rol_usuario"] = r_dest
+                    st.session_state.modo_admin_activo = False
+                    st.session_state["dia_en_edicion"] = None
+                    st.session_state["vista_actual"] = "REGISTRO"
+                    st.session_state["mes_resumen_seleccionado"] = MESES_ES[fin_mes.month].capitalize()
+                    st.session_state["menu_mes_abierto"] = False
+                    if "filas_planilla" in st.session_state:
+                        del st.session_state["filas_planilla"]
+                    st.rerun()
+            else:
+                st.info("No hay otros usuarios registrados.")
+
         with st.expander("👥 Resumen General del Personal"):
             txt_toggle_opc = "🙈 Ocultar Horas" if st.session_state["mostrar_horas_admin"] else "👁️ Ver Horas"
             
@@ -2286,6 +2322,23 @@ else:
 
     # RUTA 3: VISTA DEL TRABAJADOR / PLANILLA DE REGISTRO
     else:
+        if st.session_state.get("usuario_suplantado", False):
+            c_sup1, c_sup2 = st.columns([62, 38])
+            with c_sup1:
+                st.info(f"🧪 Viendo como: **{nombre_trabajador}** ({st.session_state.get('rol_usuario', 'trabajador')})")
+            with c_sup2:
+                if st.button("⬅️ Volver a Admin", use_container_width=True, key="btn_volver_admin_sup"):
+                    st.session_state["user_email"] = st.session_state.pop("admin_real_email", correo_google)
+                    st.session_state["nombre_usuario"] = st.session_state.pop("admin_real_nombre", nombre_trabajador)
+                    st.session_state["rol_usuario"] = "admin"
+                    st.session_state["usuario_suplantado"] = False
+                    st.session_state.modo_admin_activo = True
+                    st.session_state["dia_en_edicion"] = None
+                    st.session_state["vista_actual"] = "REGISTRO"
+                    if "filas_planilla" in st.session_state:
+                        del st.session_state["filas_planilla"]
+                    st.rerun()
+
         hoja_usuario = obtener_hoja_trabajador(nombre_trabajador)
         c_nav, c_gear = st.columns([88, 12])
 
